@@ -12,7 +12,6 @@
 // Rows are inserted in chronological order because the database checks tank
 // levels (never below 0, never above capacity) at insert time.
 
-const DAY = 24 * 60 * 60 * 1000;
 const KH_OFFSET = 7 * 60 * 60 * 1000; // Cambodia is UTC+7, no DST
 
 export function khClock(now = new Date()) {
