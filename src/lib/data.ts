@@ -1,0 +1,145 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database, Enums } from "@/lib/database.types";
+import type { Currency } from "@/lib/format";
+
+// Read helpers shared by admin and staff screens. They always go through
+// the signed-in user's client, so RLS decides what comes back.
+
+type DB = SupabaseClient<Database>;
+
+export type TankLevel = {
+  id: string;
+  code: string;
+  name: string;
+  facilityId: string;
+  facilityCode: string;
+  facilityName: string;
+  productId: string | null;
+  productName: string | null;
+  productNameKm: string | null;
+  capacity: number;
+  lowLevel: number;
+  active: boolean;
+  volume: number;
+  utilization: number;
+  low: boolean;
+};
+
+export async function fetchTankLevels(supabase: DB, opts: { facilityId?: string | null } = {}): Promise<TankLevel[]> {
+  let q = supabase.from("tank_levels").select("*").order("code");
+  if (opts.facilityId) q = q.eq("facility_id", opts.facilityId);
+  const { data, error } = await q;
+  if (error) throw new Error(`tank_levels: ${error.message}`);
+  return (data ?? []).map((t) => {
+    const capacity = Number(t.capacity_l ?? 0);
+    const volume = Number(t.volume_l ?? 0);
+    const lowLevel = Number(t.low_level_l ?? 0);
+    return {
+      id: t.tank_id ?? "",
+      code: t.code ?? "",
+      name: t.name ?? "",
+      facilityId: t.facility_id ?? "",
+      facilityCode: t.facility_code ?? "",
+      facilityName: t.facility_name ?? "",
+      productId: t.product_id,
+      productName: t.product_name_en,
+      productNameKm: t.product_name_km,
+      capacity,
+      lowLevel,
+      active: Boolean(t.active),
+      volume,
+      utilization: capacity > 0 ? volume / capacity : 0,
+      low: volume <= lowLevel,
+    };
+  });
+}
+
+export type OrderBalance = {
+  id: string;
+  code: string;
+  status: Enums<"order_status">;
+  currency: Currency;
+  customerId: string;
+  customerName: string | null;
+  customerPhone: string | null;
+  facilityId: string;
+  facilityCode: string | null;
+  facilityName: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  confirmedAt: string | null;
+  dueDate: string | null;
+  notes: string | null;
+  subtotal: number;
+  discount: number;
+  total: number;
+  paid: number;
+  balance: number;
+  lastPaidAt: string | null;
+  litres: number;
+  units: number;
+  paymentStatus: "unpaid" | "partial" | "paid" | "overdue" | null;
+  daysOverdue: number;
+};
+
+type OrderBalanceRow = Database["public"]["Views"]["order_balances"]["Row"];
+
+export function toOrderBalance(r: OrderBalanceRow): OrderBalance {
+  return {
+    id: r.order_id ?? "",
+    code: r.code ?? "",
+    status: r.status ?? "draft",
+    currency: r.currency ?? "USD",
+    customerId: r.customer_id ?? "",
+    customerName: r.customer_name,
+    customerPhone: r.customer_phone,
+    facilityId: r.facility_id ?? "",
+    facilityCode: r.facility_code,
+    facilityName: r.facility_name,
+    createdBy: r.created_by,
+    createdAt: r.created_at ?? "",
+    confirmedAt: r.confirmed_at,
+    dueDate: r.due_date,
+    notes: r.notes,
+    subtotal: Number(r.subtotal ?? 0),
+    discount: Number(r.discount ?? 0),
+    total: Number(r.total ?? 0),
+    paid: Number(r.paid ?? 0),
+    balance: Number(r.balance ?? 0),
+    lastPaidAt: r.last_paid_at,
+    litres: Number(r.litres ?? 0),
+    units: Number(r.units ?? 0),
+    paymentStatus: (r.payment_status as OrderBalance["paymentStatus"]) ?? null,
+    daysOverdue: Number(r.days_overdue ?? 0),
+  };
+}
+
+export const OPEN_STATUSES = ["unpaid", "partial", "overdue"] as const;
+
+/** Make user text safe inside a PostgREST or() filter. */
+export function searchTerm(q: unknown): string {
+  return typeof q === "string" ? q.replace(/[,()*%\\:"']/g, " ").trim().slice(0, 60) : "";
+}
+
+export function param(value: string | string[] | undefined): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** Stock per product, summed across facilities (or for one facility). */
+export async function fetchProductStock(supabase: DB, opts: { facilityId?: string | null } = {}) {
+  let q = supabase.from("product_stock").select("product_id, facility_id, qty");
+  if (opts.facilityId) q = q.eq("facility_id", opts.facilityId);
+  const { data, error } = await q;
+  if (error) throw new Error(`product_stock: ${error.message}`);
+  const total = new Map<string, number>();
+  const byFacility = new Map<string, { facilityId: string; qty: number }[]>();
+  for (const r of data ?? []) {
+    if (!r.product_id) continue;
+    const qty = Number(r.qty ?? 0);
+    total.set(r.product_id, (total.get(r.product_id) ?? 0) + qty);
+    const list = byFacility.get(r.product_id) ?? [];
+    list.push({ facilityId: r.facility_id ?? "", qty });
+    byFacility.set(r.product_id, list);
+  }
+  return { total, byFacility };
+}
