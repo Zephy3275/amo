@@ -251,9 +251,9 @@ async function ownerGrossProfit(supabase: Awaited<ReturnType<typeof createClient
   const [itemsRes, costsRes] = await Promise.all([
     supabase
       .from("order_items")
-      .select("qty, line_total, product_id, order:orders!inner(currency, confirmed_at, status)")
-      .gte("order.confirmed_at", since)
-      .in("order.status", ["confirmed", "delivered"]),
+      .select("qty, line_total, product_id, ord:orders!inner(currency, confirmed_at, status)")
+      .gte("ord.confirmed_at", since)
+      .in("ord.status", ["confirmed", "delivered"]),
     supabase.from("product_costs").select("product_id, cost_price, currency, effective_from").order("effective_from", { ascending: false }),
   ]);
   const costs = costsRes.data ?? [];
@@ -263,7 +263,7 @@ async function ownerGrossProfit(supabase: Awaited<ReturnType<typeof createClient
     missingCosts: 0,
   };
   for (const item of itemsRes.data ?? []) {
-    const order = item.order;
+    const order = item.ord;
     if (!order?.confirmed_at) continue;
     const day = khDateOf(order.confirmed_at);
     const cost = costs.find((c) => c.product_id === item.product_id && c.currency === order.currency && c.effective_from <= day);
