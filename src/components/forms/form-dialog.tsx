@@ -1,0 +1,89 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import type { ActionResult } from "@/lib/action-result";
+import { cn } from "@/lib/utils";
+import { useServerAction } from "./use-server-action";
+
+type ButtonProps = React.ComponentProps<typeof Button>;
+
+/** Dialog + form + Server Action, closing on success. */
+export function FormDialog({
+  title,
+  description,
+  triggerLabel,
+  triggerVariant = "default",
+  triggerSize = "default",
+  triggerClassName,
+  triggerAriaLabel,
+  action,
+  submitLabel = "Save",
+  className,
+  children,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  triggerLabel: React.ReactNode;
+  triggerVariant?: ButtonProps["variant"];
+  triggerSize?: ButtonProps["size"];
+  triggerClassName?: string;
+  triggerAriaLabel?: string;
+  action: (formData: FormData) => Promise<ActionResult>;
+  submitLabel?: string;
+  className?: string;
+  children: (fieldError: (name: string) => string | undefined) => React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const { pending, onSubmit, fieldError } = useServerAction(action, { onSuccess: () => setOpen(false) });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant={triggerVariant} size={triggerSize} className={triggerClassName} aria-label={triggerAriaLabel} title={triggerAriaLabel}>
+          {triggerLabel}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className={cn("max-h-[90vh] overflow-y-auto sm:max-w-lg", className)}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {description ? <DialogDescription>{description}</DialogDescription> : null}
+        </DialogHeader>
+        <form onSubmit={onSubmit} className="grid gap-4">
+          {children(fieldError)}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving…" : submitLabel}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function CheckboxField({ name, label, defaultChecked, hint }: { name: string; label: string; defaultChecked?: boolean; hint?: string }) {
+  return (
+    <label className="flex items-start gap-2.5 text-sm">
+      <input type="checkbox" name={name} defaultChecked={defaultChecked} className="mt-0.5 size-4 accent-neutral-900" />
+      <span>
+        <span className="font-medium">{label}</span>
+        {hint ? <span className="block text-xs text-muted-foreground">{hint}</span> : null}
+      </span>
+    </label>
+  );
+}

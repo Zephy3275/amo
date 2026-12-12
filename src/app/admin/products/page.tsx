@@ -1,0 +1,90 @@
+import { ProductDialog } from "@/components/forms/catalog-dialogs";
+import { FilterSelect, SearchInput } from "@/components/list-controls";
+import { PageHeader } from "@/components/page-header";
+import { FilterBar, TableCard } from "@/components/table-card";
+import { requireRole } from "@/lib/auth";
+import { fetchProductStock, param } from "@/lib/data";
+import { createClient } from "@/lib/supabase/server";
+import { ProductsTable, type ProductTableRow } from "./products-table";
+
+export const metadata = { title: "Products" };
+
+export default async function ProductsPage(props: PageProps<"/admin/products">) {
+  const user = await requireRole("owner", "manager");
+  const isOwner = user.profile.role === "owner";
+  const sp = await props.searchParams;
+  const q = param(sp.q).toLowerCase();
+  const category = param(sp.category);
+
+  const supabase = await createClient();
+  const [productsRes, stock, facilitiesRes, costs] = await Promise.all([
+    supabase.from("products").select("*").order("name_en"),
+    fetchProductStock(supabase),
+    supabase.from("facilities").select("id, code, name"),
+    // Owner only. For anyone else RLS returns no rows, and we do not even ask.
+    isOwner
+      ? supabase
+          .from("product_costs")
+          .select("product_id, cost_price, currency, effective_from")
+          .order("effective_from", { ascending: false })
+          .then((r) => r.data ?? [])
+      : Promise.resolve([] as { product_id: string; cost_price: number; currency: string; effective_from: string }[]),
+  ]);
+  if (productsRes.error) throw new Error(productsRes.error.message);
+
+  const facilityById = new Map((facilitiesRes.data ?? []).map((f) => [f.id, f]));
+  const latestCost = new Map<string, { cost: number; currency: string }>();
+  for (const c of costs) if (!latestCost.has(c.product_id)) latestCost.set(c.product_id, { cost: Number(c.cost_price), currency: c.currency });
+
+  const all = productsRes.data ?? [];
+  const categories = [...new Set(all.map((p) => p.category))].sort();
+  const filtered = all.filter(
+    (p) =>
+      (!category || p.category === category) &&
+      (!q || [p.name_en, p.name_km ?? "", p.sku, p.category].some((s) => s.toLowerCase().includes(q))),
+  );
+
+  const rows: ProductTableRow[] = filtered.map((p) => ({
+    product: {
+      id: p.id,
+      sku: p.sku,
+      nameEn: p.name_en,
+      nameKm: p.name_km,
+      category: p.category,
+      unit: p.unit,
+      price: Number(p.sell_price),
+      currency: p.currency,
+      lowStockAt: Number(p.low_stock_at),
+      active: p.active,
+    },
+    updatedAt: p.updated_at,
+    stock: stock.total.get(p.id) ?? 0,
+    byFacility: (stock.byFacility.get(p.id) ?? [])
+      .filter((f) => f.qty !== 0)
+      .map((f) => ({ code: facilityById.get(f.facilityId)?.code ?? "?", name: facilityById.get(f.facilityId)?.name ?? "", qty: f.qty })),
+    cost: latestCost.get(p.id)?.cost ?? null,
+    costCurrency: latestCost.get(p.id)?.currency ?? null,
+  }));
+
+  const bulk = all.filter((p) => p.unit === "L").length;
+  return (
+    <>
+      <PageHeader
+        title="Products"
+        subtitle={`${all.length} products · ${bulk} bulk (per litre) · ${all.length - bulk} packaged`}
+        actions={<ProductDialog categories={categories} isOwner={isOwner} />}
+      />
+      <FilterBar>
+        <SearchInput placeholder="Search by name, Khmer name, SKU or category…" className="flex-1" />
+        <FilterSelect param="category" allLabel="All Categories" options={categories.map((c) => ({ value: c, label: c }))} />
+        <span className="shrink-0 text-sm text-muted-foreground">{rows.length} results</span>
+      </FilterBar>
+      {isOwner ? (
+        <p className="mb-3 text-xs text-muted-foreground">Cost and margin are visible to you because you are the owner. Managers never receive these numbers.</p>
+      ) : null}
+      <TableCard>
+        <ProductsTable rows={rows} categories={categories} isOwner={isOwner} />
+      </TableCard>
+    </>
+  );
+}
