@@ -22,7 +22,8 @@ try {
   // ---- Facts the port needs (B1) -------------------------------------
   const [{ server_version }] = await one("show server_version");
   const userId = await one(
-    "select data_type from information_schema.columns where table_schema = 'neon_auth' and table_name = 'user' and column_name = 'id'",
+    // pg_catalog: information_schema hides columns the role has no privileges on.
+    "select format_type(a.atttypid, a.atttypmod) as data_type from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'neon_auth' and c.relname = 'user' and a.attname = 'id' and not a.attisdropped",
   );
   const authFns = await one(
     "select p.proname as name, pg_get_function_result(p.oid) as returns from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'auth' order by 1",
@@ -37,6 +38,16 @@ try {
   console.log(`auth.* functions: ${authFns.map((f) => `${f.name}() -> ${f.returns}`).join(", ") || "(none: is the Data API enabled? A4)"}`);
   console.log(`roles: ${roles.map((r) => r.rolname).join(", ")}`);
   console.log(`extensions: ${exts.map((e) => `${e.extname} ${e.extversion}`).join(", ")}`);
+  // npm run seed writes the 30-day history over this owner connection and
+  // relies on auth.uid() being NULL here (no JWT), as the triggers expect.
+  if (authFns.some((f) => f.name === "uid")) {
+    try {
+      const [{ uid }] = await one("select auth.uid() as uid");
+      console.log(`auth.uid() without a JWT: ${uid === null ? "NULL (good)" : uid}`);
+    } catch (error) {
+      console.log(`auth.uid() without a JWT raises: ${error.message}  <- tell Claude, the seed needs a change`);
+    }
+  }
 
   if (drop) {
     await one(`
