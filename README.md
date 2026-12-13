@@ -5,30 +5,30 @@ One Next.js app with three portals: **Admin** `/admin` (owner, manager), **Staff
 **Customer** `/portal` (placeholder until Phase 4). English + Khmer, KHR + USD.
 
 Built from [`../PLAN.md`](../PLAN.md). Prototype screenshots: [`docs/reference/`](docs/reference/).
+Database, login and data access run on **Neon** (Postgres + Neon Auth + Neon Data API). There is no local database
+and no Docker: development uses the Neon branch `development`, the live site will use the branch `production`.
 
 ---
 
 ## Run it
 
-The app needs a Supabase project. Local Supabase (`npx supabase start`) needs Docker; without Docker, use a free
-hosted project (this is also what Vercel needs).
-
-1. **Create a project** at [supabase.com](https://supabase.com), region **Southeast Asia (Singapore)**. Keep the database password.
-2. **Fill in `.env.local`** (copy `.env.example`):
-   - `NEXT_PUBLIC_SUPABASE_URL`: Project Settings → Data API → Project URL
-   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: Project Settings → API Keys → Publishable key
-   - `SUPABASE_SECRET_KEY`: Project Settings → API Keys → Secret key (server only)
-   - `SUPABASE_DB_URL`: Connect → Session pooler URI (put your database password in it)
-3. **Create the schema + catalogue**: `npm run db:push -- --dry-run`, check the list, then `npm run db:push`
-   (the Supabase CLI asks you to confirm before it changes the hosted database).
+1. **Set up Neon** (once, in the browser): project `oily` in **Singapore** on Postgres 18, a `development` branch, Neon
+   Auth on (e-mail + password, `localhost` allowed), Data API on with **Use Neon Auth** ticked and **Grant public schema
+   access** unticked. Click-by-click: `NEXT-STEPS-NEON.md` Part A.
+2. **Fill in `.env.local`** (copy `.env.example`) with the `development` branch's values:
+   - `NEON_AUTH_BASE_URL`: Auth → Configuration → Auth URL
+   - `NEON_AUTH_COOKIE_SECRET`: `openssl rand -base64 32` (32+ characters, a different one per environment)
+   - `NEON_DATA_API_URL`: Data API → API URL
+   - `DATABASE_URL` / `DATABASE_URL_UNPOOLED`: Connect → connection string with pooling on / off
+   - `ALLOW_SEED=1` (development only: allows the demo data)
+3. **Create the schema + catalogue**: `npm run db:migrate` then `npm run db:seed`, then in the Neon console click
+   **Data API → Refresh schema cache** (the API only sees new tables and functions after that).
 4. **Create the test users + 30 days of demo activity**: `npm run seed`
 5. **Start**: `npm run dev` → <http://localhost:3000>
 6. **Check the security rules**: `npm run test:rls` (every role tries reads/writes it must not be allowed to do).
 
 Without `.env.local` the app still starts and the login page shows these steps.
-
-With Docker instead: `npx supabase start`, put the values from `npx supabase status` in `.env.local`,
-`npx supabase db reset` (applies migrations + `seed.sql`), then `npm run seed`.
+`npm run test:db` needs no Neon at all: it checks the migrations, seed and RLS on an in-memory Postgres (PGlite).
 
 ### Test users (password `Oily-demo-2026`)
 
@@ -46,11 +46,13 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` / `build` / `start` | Next.js (run `build` again after changing `NEXT_PUBLIC_*` values) |
+| `npm run dev` / `build` / `start` | Next.js |
 | `npm run typecheck` / `lint` | Route types + TypeScript / ESLint |
-| `npm run db:push` | `supabase db push --remote=$SUPABASE_DB_URL --include-seed` (pass `-- --dry-run` first) |
-| `npm run seed` | Test users via the Admin API + demo activity (safe to re-run) |
-| `npm run test:rls` | Forbidden reads/writes for anon, sales, ops, manager, owner |
+| `npm run db:migrate` | Applies pending `db/migrations/*.sql` (one transaction each, recorded in `public._migrations`). `-- --status` lists them |
+| `npm run db:seed` | Migrations + `db/seed.sql` (the catalogue, once). Needs `ALLOW_SEED=1` |
+| `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity. Needs `ALLOW_SEED=1`; safe to re-run |
+| `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
+| `npm run test:db` | Offline: migrations + seed + 103 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
 
 ---
 
@@ -64,7 +66,21 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | **3 Staff portal** | Staff home (my facility's tanks, today's orders), new order, record payment, tanks, record movement; English/Khmer switch; error boundaries + request error logging; `test:rls` script |
 | 4 Later | Not built (customer portal is a placeholder), as the plan says |
 
-Not done here (need your accounts): GitHub repo + push, Vercel project, Supabase Pro/backups, production env vars.
+Not done here (need your accounts): GitHub repo + push, Vercel project, Neon `production` branch, paid plans and
+backups, production env vars (`NEXT-STEPS-NEON.md` Part C).
+
+## How it works
+
+- **Login**: Neon Auth (managed Better Auth) through `@neon/auth`. `src/proxy.ts` runs Neon's middleware (keeps the
+  session cookies fresh, sends signed-out visitors to `/login?next=…`). Sign-in is a Server Action; `/` then sends each
+  role to its portal.
+- **Who is signed in**: `src/lib/auth/token.ts` asks Neon Auth for the session's JWT (`GET /token`) once per request. The
+  JWT's `sub` is the user id; `getCurrentUser()` adds the `profiles` row (role, facility, active).
+- **Data**: `src/lib/db/server.ts` `createClient()` is a `NeonPostgrestClient<Database>` that sends that JWT to the Data
+  API, so Postgres runs every query as `authenticated` with `auth.uid()` = the user and RLS decides what comes back.
+  The browser never talks to Neon directly.
+- **Users**: a login lives in Neon Auth; access lives in `profiles`. The owner's Users page creates logins (Neon Auth
+  admin API) and profiles (`admin_upsert_profile()`); deactivating also bans the login. Owners are Neon Auth admins.
 
 ## How the rules are enforced
 
@@ -75,13 +91,14 @@ Not done here (need your accounts): GitHub repo + push, Vercel project, Supabase
   `void_payment`, `complete_batch`, …). Integrity triggers apply to every write path: a tank can never go below 0 or
   above capacity, a payment must match the order currency and can never exceed the balance, prices are copied from the
   product, and orders/payments/movements can never be deleted (cancel, void or reverse instead). Every business table writes
-  to `audit_log`.
+  to `audit_log`. Objects added by later migrations get no client grants by default.
 - **Owner-only cost data.** `product_costs` is readable by the owner only; the manager's audit log excludes cost changes.
-- **Every write is validated on the server** with Zod in Server Actions (`requireRole` → Zod → Supabase → revalidate).
+- **Every write is validated on the server** with Zod in Server Actions (`requireRole` → Zod → Data API → revalidate).
 - **Money**: ៛ without decimals, $ with 2; KHR and USD are never added together (every total is per currency).
 
-Where things are: `supabase/migrations/` (schema), `supabase/seed.sql` (catalogue), `scripts/` (seed, RLS test),
-`src/lib/actions/` (Server Actions), `src/lib/validation/` (Zod), `src/app/admin`, `src/app/staff`, `src/messages/` (EN/KM).
+Where things are: `db/migrations/` (schema), `db/seed.sql` (catalogue), `scripts/` (migrate, seed, tests),
+`src/lib/actions/` (Server Actions), `src/lib/validation/` (Zod), `src/lib/database.types.ts` (kept by hand: update it
+with every migration), `src/app/admin`, `src/app/staff`, `src/messages/` (EN/KM).
 
 ## Decisions made where the plan was silent (please review)
 
@@ -94,18 +111,19 @@ Where things are: `supabase/migrations/` (schema), `supabase/seed.sql` (catalogu
 4. **Staff ops read all stock movements** (they still write only for their facility), otherwise tank levels would be wrong
    for tanks that received transfers from another site.
 5. **Facility capacity** is the sum of its tanks (the schema has no facility capacity column).
-6. **Self sign-ups start inactive** and see nothing until the owner activates them on the Users page. Recommended anyway:
-   Supabase → Authentication → disable "Allow new users to sign up".
-7. Three extra write RPCs (`record_movement`, `record_payment`, `create_batch`) so regenerated types never force the app to
-   send trigger-filled columns. They run as the caller (RLS and triggers still apply).
+6. **A login without a profile sees nothing.** Self sign-ups (while sign-up is on) appear on the Users page as "No
+   access" until the owner gives them a role. Turn sign-up off on `production`.
+7. Three extra write RPCs (`record_movement`, `record_payment`, `create_batch`) so the app never has to send
+   trigger-filled columns. They run as the caller (RLS and triggers still apply).
 8. Next.js **Cache Components are off**: every screen is per-user and dynamic.
 9. Khmer translations are mine. Please have a native speaker review `src/messages/km.json`.
+10. **The demo history is written over the database owner connection**, not as the users through the Data API: the
+    grants and triggers rightly refuse back-dated authors and dates from users.
 
 ## Before real use
 
-- Disable public sign-ups; remove or change the passwords of the `@oily.test` users.
+- Neon `production` branch: Auth + Data API set up like `development`, `npm run db:migrate` only (no seed), the site's
+  domain added to Neon Auth, the owner account created and made admin, **sign-up disabled**.
+- Different `NEON_AUTH_COOKIE_SECRET` per environment; secrets only in Vercel and `.env.local`.
+- Neon Launch plan (longer restore history) plus a scheduled backup; Vercel Pro (Hobby is non-commercial only).
 - The demo logins are listed on the login page in development only (or when `NEXT_PUBLIC_SHOW_DEMO_LOGINS=true`).
-- Upgrade to Supabase Pro + Vercel Pro (backups, no pausing), split `oily-dev` / `oily-prod`, add the Vercel URLs to
-  Supabase → Authentication → URL configuration.
-- Regenerate types after any schema change:
-  `npx supabase login` then `npx supabase gen types typescript --project-id <ref> > src/lib/database.types.ts`.
