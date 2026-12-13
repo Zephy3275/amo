@@ -3,8 +3,8 @@
 // the final tank levels equal the prototype screenshot (446,000 L in total)
 // because they are the SUM of these movements, not because they are stored.
 //
-// `db` is a tiny adapter so the same logic runs against Supabase (seed.mjs)
-// and against a local Postgres in tests:
+// `db` is a tiny adapter so the same logic runs on the Neon development
+// branch (seed.mjs, owner connection) and on PGlite in tests (test-db.mjs):
 //   db.all(table)                 -> rows[]
 //   db.insert(table, row|rows)    -> inserted rows[] (with generated columns)
 //   db.update(table, id, patch)   -> updated row
