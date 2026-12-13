@@ -2,7 +2,7 @@ import { OrderForm } from "@/components/forms/order-form";
 import { PageHeader } from "@/components/page-header";
 import { requireRole } from "@/lib/auth";
 import { loadFormOptions } from "@/lib/options";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 
 export const metadata = { title: "New order" };
 

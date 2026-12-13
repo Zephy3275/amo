@@ -1,8 +1,6 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DB } from "@/lib/db/server";
 import type { Database } from "@/lib/database.types";
 import { type OrderBalance, toOrderBalance } from "@/lib/data";
-
-type DB = SupabaseClient<Database>;
 
 export type OrderItem = {
   id: string;

@@ -1,8 +1,8 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { getSessionToken } from "@/lib/auth/token";
 import type { Enums } from "@/lib/database.types";
-import { isSupabaseConfigured } from "@/lib/env";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 
 export type UserRole = Enums<"user_role">;
 
@@ -41,27 +41,24 @@ export function homeFor(role: UserRole): string {
 }
 
 /**
- * The signed-in user, verified with getClaims() (validates the JWT), plus
- * their profile. Cached for the duration of one request.
+ * The signed-in user (identity from the JWT that Neon Auth issued for this
+ * request's session cookie, see lib/auth/token.ts) plus their profile,
+ * read through the Data API as that user. Cached for one request.
+ * A login without a profile row gets `profile: null`: no access.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  if (!isSupabaseConfigured()) return null;
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.getClaims();
-  const sub = data?.claims?.sub;
-  if (error || !sub) return null;
+  const session = await getSessionToken();
+  if (!session) return null;
 
-  const { data: profile } = await supabase
+  const db = await createClient();
+  const { data: profile, error } = await db
     .from("profiles")
     .select("id, full_name, role, facility_id, active, facility:facilities(id, code, name)")
-    .eq("id", sub)
+    .eq("id", session.userId)
     .maybeSingle();
+  if (error) console.error("[auth] profile lookup failed:", error.message);
 
-  return {
-    id: sub,
-    email: typeof data.claims.email === "string" ? data.claims.email : "",
-    profile: profile ?? null,
-  };
+  return { id: session.userId, email: session.email, profile: profile ?? null };
 });
 
 /** Page/layout guard: redirects unless the user is active and has one of `roles`. */

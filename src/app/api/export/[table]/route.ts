@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { authorize } from "@/lib/auth";
 import { type CsvColumn, toCsv } from "@/lib/csv";
 import { khDate } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 
 // CSV export for owner/manager. Runs as the signed-in user, so RLS still
 // applies (and cost data is never part of these exports).

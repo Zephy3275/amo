@@ -3,7 +3,7 @@ import { PaymentForm } from "@/components/forms/payment-form";
 import { PageHeader } from "@/components/page-header";
 import { requireRole } from "@/lib/auth";
 import { OPEN_STATUSES, param, toOrderBalance } from "@/lib/data";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 
 export const metadata = { title: "Record payment" };
 

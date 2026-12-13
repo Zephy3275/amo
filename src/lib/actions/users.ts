@@ -3,7 +3,7 @@
 import { authorize } from "@/lib/auth";
 import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { formToObject } from "@/lib/validation/common";
 import { createUserSchema, updateProfileSchema } from "@/lib/validation/users";
 import { revalidateAll } from "./revalidate";

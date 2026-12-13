@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requireRole } from "@/lib/auth";
 import { fetchTankLevels } from "@/lib/data";
 import { FACILITY_TYPE_LABELS, formatLitres, formatNumber } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Facilities" };

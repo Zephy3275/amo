@@ -46,6 +46,8 @@
     "submitting": "Signing in…",
     "errorInvalid": "Wrong e-mail or password.",
     "errorInactive": "Your account is not active yet. Ask the owner to activate it.",
+    "errorUnavailable": "Can't reach the sign-in service. Check your connection and try again.",
+    "signOutInactive": "Sign out of {email}",
     "testUsers": "Test users (after running the seed)"
   },
   "nav": {

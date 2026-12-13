@@ -1,11 +1,9 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DB } from "@/lib/db/server";
 import type { Database, Enums } from "@/lib/database.types";
 import type { Currency } from "@/lib/format";
 
 // Read helpers shared by admin and staff screens. They always go through
 // the signed-in user's client, so RLS decides what comes back.
-
-type DB = SupabaseClient<Database>;
 
 export type TankLevel = {
   id: string;

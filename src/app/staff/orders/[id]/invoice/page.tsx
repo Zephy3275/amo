@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Invoice } from "@/components/invoice";
 import { requireRole } from "@/lib/auth";
 import { fetchOrderBundle } from "@/lib/orders";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 
 export const metadata = { title: "Receipt" };
 

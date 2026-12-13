@@ -9,7 +9,7 @@ import { TankCards } from "@/components/tank-cards";
 import { requireRole } from "@/lib/auth";
 import { fetchTankLevels, OPEN_STATUSES, toOrderBalance } from "@/lib/data";
 import { formatLitres, formatLongDate, formatMoney, formatQty, formatTime, khDayStartISO } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 
 export const metadata = { title: "Home" };
 

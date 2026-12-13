@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { authorize } from "@/lib/auth";
 import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { formToObject } from "@/lib/validation/common";
 import { batchSchema, completeBatchSchema, movementSchema } from "@/lib/validation/stock";
 import { revalidateAll } from "./revalidate";

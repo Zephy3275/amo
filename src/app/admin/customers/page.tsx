@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requireRole } from "@/lib/auth";
 import { OPEN_STATUSES, param, toOrderBalance } from "@/lib/data";
 import { CUSTOMER_TYPE_LABELS } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Customers" };

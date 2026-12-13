@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requireRole } from "@/lib/auth";
 import { param, searchTerm, toOrderBalance } from "@/lib/data";
 import { formatDate, formatLitres, formatMoney, formatQty } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Orders" };

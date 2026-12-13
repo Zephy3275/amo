@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { FilterBar, TableCard } from "@/components/table-card";
 import { requireRole } from "@/lib/auth";
 import { fetchProductStock, param } from "@/lib/data";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { ProductsTable, type ProductTableRow } from "./products-table";
 
 export const metadata = { title: "Products" };

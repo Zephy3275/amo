@@ -3,7 +3,7 @@
 import { authorize } from "@/lib/auth";
 import { type ActionResult, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { khDate } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { customerSchema, facilitySchema, productSchema, tankSchema } from "@/lib/validation/catalog";
 import { formToObject } from "@/lib/validation/common";
 import { revalidateAll } from "./revalidate";

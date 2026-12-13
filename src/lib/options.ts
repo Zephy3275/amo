@@ -1,9 +1,6 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DB } from "@/lib/db/server";
 import type { CustomerOption, FacilityOption, ProductOption, TankOption } from "@/components/forms/types";
-import type { Database } from "@/lib/database.types";
 import { fetchTankLevels, type TankLevel } from "@/lib/data";
-
-type DB = SupabaseClient<Database>;
 
 export function toTankOption(t: TankLevel): TankOption {
   return {

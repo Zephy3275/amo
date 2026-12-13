@@ -5,7 +5,7 @@ import { MovementTypeBadge } from "@/components/status-badges";
 import { requireRole } from "@/lib/auth";
 import { formatDateTime, formatQty } from "@/lib/format";
 import { loadFormOptions } from "@/lib/options";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 
 export const metadata = { title: "Record movement" };
 

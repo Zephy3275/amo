@@ -23,7 +23,13 @@ export function LoginForm({ next, initialError }: { next?: string; initialError?
       </Field>
       {error ? (
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-          {error === "inactive" ? t("errorInactive") : error === "config" ? "Supabase is not configured." : t("errorInvalid")}
+          {error === "inactive"
+            ? t("errorInactive")
+            : error === "unavailable"
+              ? t("errorUnavailable")
+              : error === "config"
+                ? "Neon is not configured."
+                : t("errorInvalid")}
         </p>
       ) : null}
       <Button type="submit" disabled={pending} className="h-10 w-full text-[15px]">

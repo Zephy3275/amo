@@ -2,8 +2,9 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Brand } from "@/components/brand";
 import { LocaleSwitcher } from "@/components/locale-switcher";
+import { SignOutButton } from "@/components/sign-out-button";
 import { getCurrentUser, homeFor } from "@/lib/auth";
-import { isSupabaseConfigured } from "@/lib/env";
+import { isNeonConfigured } from "@/lib/env";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Sign in" };
@@ -19,12 +20,12 @@ export default async function LoginPage(props: PageProps<"/login">) {
   const sp = await props.searchParams;
   const next = typeof sp.next === "string" ? sp.next : undefined;
   const inactive = sp.error === "inactive";
-  const configured = isSupabaseConfigured();
+  const configured = isNeonConfigured();
 
-  if (configured && !inactive) {
-    const user = await getCurrentUser();
-    if (user?.profile?.active) redirect(homeFor(user.profile.role));
-  }
+  const user = configured ? await getCurrentUser() : null;
+  if (user?.profile?.active && !inactive) redirect(homeFor(user.profile.role));
+  // Signed in, but no active profile: offer to sign out (e.g. to switch account).
+  const signedInWithoutAccess = !!user && !user.profile?.active;
 
   const t = await getTranslations("login");
   const showDemo = process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_SHOW_DEMO_LOGINS === "true";
@@ -39,6 +40,9 @@ export default async function LoginPage(props: PageProps<"/login">) {
         <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
         <div className="mt-6">{configured ? <LoginForm next={next} initialError={inactive ? "inactive" : undefined} /> : <SetupNotice />}</div>
+        {signedInWithoutAccess ? (
+          <SignOutButton label={t("signOutInactive", { email: user.email })} className="mt-3 border text-center" />
+        ) : null}
       </div>
       {configured && showDemo ? (
         <div className="mt-5 w-full max-w-md rounded-2xl border border-dashed bg-card/60 p-5 text-sm">
@@ -63,17 +67,19 @@ export default async function LoginPage(props: PageProps<"/login">) {
 function SetupNotice() {
   return (
     <div className="space-y-3 text-sm">
-      <p className="rounded-lg bg-amber-50 px-3 py-2 font-medium text-amber-900">Supabase is not configured yet.</p>
+      <p className="rounded-lg bg-amber-50 px-3 py-2 font-medium text-amber-900">Neon is not configured yet.</p>
       <ol className="list-decimal space-y-2 pl-5 text-muted-foreground">
         <li>
-          Create a project at <span className="font-medium text-foreground">supabase.com</span> (region: Singapore).
+          Create a Neon project at <span className="font-medium text-foreground">neon.com</span> (region: Singapore) with
+          a <span className="font-medium text-foreground">development</span> branch, Neon Auth and the Data API.
         </li>
         <li>
           Copy <code className="font-mono text-foreground">.env.example</code> to{" "}
-          <code className="font-mono text-foreground">.env.local</code> and fill in the URL and keys.
+          <code className="font-mono text-foreground">.env.local</code> and fill in the values of the development branch.
         </li>
         <li>
-          Run <code className="font-mono text-foreground">npm run db:push</code> then{" "}
+          Run <code className="font-mono text-foreground">npm run db:migrate</code>,{" "}
+          <code className="font-mono text-foreground">npm run db:seed</code> and{" "}
           <code className="font-mono text-foreground">npm run seed</code>.
         </li>
         <li>Restart <code className="font-mono text-foreground">npm run dev</code>.</li>

@@ -10,7 +10,7 @@ import { requireRole } from "@/lib/auth";
 import { param } from "@/lib/data";
 import { formatDate, formatLitres, formatNumber, khDayStartISO } from "@/lib/format";
 import { loadFormOptions } from "@/lib/options";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Production" };

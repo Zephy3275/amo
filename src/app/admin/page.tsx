@@ -22,7 +22,7 @@ import {
   khDateOf,
   khDayStartISO,
 } from "@/lib/format";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/db/server";
 
 export const metadata = { title: "Dashboard" };
 
