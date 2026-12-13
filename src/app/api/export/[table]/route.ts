@@ -24,12 +24,12 @@ export async function GET(_request: NextRequest, ctx: RouteContext<"/api/export/
   if (!auth.ok) return new Response(auth.error, { status: 403 });
 
   const { table } = await ctx.params;
-  const supabase = await createClient();
+  const db = await createClient();
   let csv: string;
 
   if (table === "orders") {
     const rows = await fetchAll((from, to) =>
-      supabase.from("order_balances").select("*").order("created_at", { ascending: false }).range(from, to),
+      db.from("order_balances").select("*").order("created_at", { ascending: false }).range(from, to),
     );
     type R = (typeof rows)[number];
     const cols: CsvColumn<R>[] = [
@@ -54,7 +54,7 @@ export async function GET(_request: NextRequest, ctx: RouteContext<"/api/export/
     csv = toCsv(rows, cols);
   } else if (table === "payments") {
     const rows = await fetchAll((from, to) =>
-      supabase
+      db
         .from("payments")
         .select("id, amount, currency, method, reference, paid_at, voided_at, void_reason, order:orders(code, customer:customers(name)), receiver:profiles(full_name)")
         .order("paid_at", { ascending: false })
@@ -76,7 +76,7 @@ export async function GET(_request: NextRequest, ctx: RouteContext<"/api/export/
     csv = toCsv(rows, cols);
   } else if (table === "movements") {
     const rows = await fetchAll((from, to) =>
-      supabase
+      db
         .from("stock_movements")
         .select(
           "id, type, qty, reason, created_at, product:products(sku, name_en, unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code), to_tank:tanks!stock_movements_to_tank_id_fkey(code), facility:facilities(code), order:orders(code), batch:production_batches(code), author:profiles(full_name)",

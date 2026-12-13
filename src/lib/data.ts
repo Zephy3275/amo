@@ -23,8 +23,8 @@ export type TankLevel = {
   low: boolean;
 };
 
-export async function fetchTankLevels(supabase: DB, opts: { facilityId?: string | null } = {}): Promise<TankLevel[]> {
-  let q = supabase.from("tank_levels").select("*").order("code");
+export async function fetchTankLevels(db: DB, opts: { facilityId?: string | null } = {}): Promise<TankLevel[]> {
+  let q = db.from("tank_levels").select("*").order("code");
   if (opts.facilityId) q = q.eq("facility_id", opts.facilityId);
   const { data, error } = await q;
   if (error) throw new Error(`tank_levels: ${error.message}`);
@@ -124,8 +124,8 @@ export function param(value: string | string[] | undefined): string {
 }
 
 /** Stock per product, summed across facilities (or for one facility). */
-export async function fetchProductStock(supabase: DB, opts: { facilityId?: string | null } = {}) {
-  let q = supabase.from("product_stock").select("product_id, facility_id, qty");
+export async function fetchProductStock(db: DB, opts: { facilityId?: string | null } = {}) {
+  let q = db.from("product_stock").select("product_id, facility_id, qty");
   if (opts.facilityId) q = q.eq("facility_id", opts.facilityId);
   const { data, error } = await q;
   if (error) throw new Error(`product_stock: ${error.message}`);

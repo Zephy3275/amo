@@ -18,14 +18,14 @@ export default async function StaffHome() {
   const t = await getTranslations();
   const sales = user.profile.role === "staff_sales";
   const facilityId = user.profile.facility_id;
-  const supabase = await createClient();
+  const db = await createClient();
 
   const [tanks, todayRes, openRes] = await Promise.all([
-    fetchTankLevels(supabase, { facilityId }),
+    fetchTankLevels(db, { facilityId }),
     // RLS already limits staff to their own facility; the filter makes it explicit.
-    supabase.from("order_balances").select("*").eq("facility_id", facilityId ?? "").gte("created_at", khDayStartISO(0)).order("created_at", { ascending: false }),
+    db.from("order_balances").select("*").eq("facility_id", facilityId ?? "").gte("created_at", khDayStartISO(0)).order("created_at", { ascending: false }),
     sales
-      ? supabase.from("order_balances").select("*").eq("facility_id", facilityId ?? "").in("payment_status", [...OPEN_STATUSES])
+      ? db.from("order_balances").select("*").eq("facility_id", facilityId ?? "").in("payment_status", [...OPEN_STATUSES])
       : Promise.resolve({ data: [] }),
   ]);
   const today = (todayRes.data ?? []).map(toOrderBalance);

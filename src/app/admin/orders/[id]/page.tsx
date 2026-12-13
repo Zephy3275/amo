@@ -9,8 +9,8 @@ export const metadata = { title: "Order" };
 export default async function AdminOrderPage(props: PageProps<"/admin/orders/[id]">) {
   await requireRole("owner", "manager");
   const { id } = await props.params;
-  const supabase = await createClient();
-  const bundle = await fetchOrderBundle(supabase, id);
+  const db = await createClient();
+  const bundle = await fetchOrderBundle(db, id);
   if (!bundle) notFound();
   return <OrderDetail bundle={bundle} basePath="/admin/orders" canBackdate canVoid canCancelConfirmed />;
 }

@@ -10,8 +10,8 @@ export const metadata = { title: "New order" };
 export default async function StaffNewOrderPage() {
   const user = await requireRole("staff_sales");
   const t = await getTranslations("order");
-  const supabase = await createClient();
-  const opts = await loadFormOptions(supabase, { withCustomers: true });
+  const db = await createClient();
+  const opts = await loadFormOptions(db, { withCustomers: true });
   const facilityId = user.profile.facility_id;
   return (
     <>

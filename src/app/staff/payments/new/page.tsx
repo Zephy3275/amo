@@ -11,8 +11,8 @@ export default async function StaffPaymentPage(props: PageProps<"/staff/payments
   const user = await requireRole("staff_sales");
   const t = await getTranslations("payment");
   const sp = await props.searchParams;
-  const supabase = await createClient();
-  const { data } = await supabase
+  const db = await createClient();
+  const { data } = await db
     .from("order_balances")
     .select("*")
     .eq("facility_id", user.profile.facility_id ?? "")

@@ -16,10 +16,10 @@ export async function saveFacility(formData: FormData): Promise<ActionResult> {
 
   const { id, ...v } = parsed.data;
   const row = { ...v, location: v.location ?? null };
-  const supabase = await createClient();
+  const db = await createClient();
   const { error } = id
-    ? await supabase.from("facilities").update(row).eq("id", id)
-    : await supabase.from("facilities").insert(row);
+    ? await db.from("facilities").update(row).eq("id", id)
+    : await db.from("facilities").insert(row);
   if (error) return fromDbError(error);
 
   revalidateAll();
@@ -34,14 +34,14 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
 
   const { id, cost_price, ...v } = parsed.data;
   const row = { ...v, name_km: v.name_km ?? null };
-  const supabase = await createClient();
+  const db = await createClient();
 
   let productId = id;
   if (id) {
-    const { error } = await supabase.from("products").update(row).eq("id", id);
+    const { error } = await db.from("products").update(row).eq("id", id);
     if (error) return fromDbError(error);
   } else {
-    const { data, error } = await supabase.from("products").insert(row).select("id").single();
+    const { data, error } = await db.from("products").insert(row).select("id").single();
     if (error) return fromDbError(error);
     productId = data.id;
   }
@@ -49,7 +49,7 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
   // Cost prices are owner-only (RLS); keep a history, one row per day.
   if (cost_price !== undefined && productId && auth.user.profile.role === "owner") {
     const today = khDate();
-    const { data: latest } = await supabase
+    const { data: latest } = await db
       .from("product_costs")
       .select("id, cost_price, currency, effective_from")
       .eq("product_id", productId)
@@ -60,8 +60,8 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
     if (changed) {
       const { error } =
         latest && latest.effective_from === today
-          ? await supabase.from("product_costs").update({ cost_price, currency: v.currency }).eq("id", latest.id)
-          : await supabase.from("product_costs").insert({ product_id: productId, cost_price, currency: v.currency, effective_from: today });
+          ? await db.from("product_costs").update({ cost_price, currency: v.currency }).eq("id", latest.id)
+          : await db.from("product_costs").insert({ product_id: productId, cost_price, currency: v.currency, effective_from: today });
       if (error) return fromDbError(error);
     }
   }
@@ -73,8 +73,8 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
 export async function setProductActive(id: string, active: boolean): Promise<ActionResult> {
   const auth = await authorize("owner", "manager");
   if (!auth.ok) return auth;
-  const supabase = await createClient();
-  const { error } = await supabase.from("products").update({ active }).eq("id", id);
+  const db = await createClient();
+  const { error } = await db.from("products").update({ active }).eq("id", id);
   if (error) return fromDbError(error);
   revalidateAll();
   return success(active ? "Product re-activated" : "Product archived (history is kept)");
@@ -88,10 +88,10 @@ export async function saveTank(formData: FormData): Promise<ActionResult> {
 
   const { id, ...v } = parsed.data;
   const row = { ...v, product_id: v.product_id ?? null };
-  const supabase = await createClient();
+  const db = await createClient();
   const { error } = id
-    ? await supabase.from("tanks").update(row).eq("id", id)
-    : await supabase.from("tanks").insert(row);
+    ? await db.from("tanks").update(row).eq("id", id)
+    : await db.from("tanks").insert(row);
   if (error) return fromDbError(error);
 
   revalidateAll();
@@ -106,10 +106,10 @@ export async function saveCustomer(formData: FormData): Promise<ActionResult> {
 
   const { id, ...v } = parsed.data;
   const row = { ...v, phone: v.phone ?? null, notes: v.notes ?? null };
-  const supabase = await createClient();
+  const db = await createClient();
   const { error } = id
-    ? await supabase.from("customers").update(row).eq("id", id)
-    : await supabase.from("customers").insert(row);
+    ? await db.from("customers").update(row).eq("id", id)
+    : await db.from("customers").insert(row);
   if (error) return fromDbError(error);
 
   revalidateAll();

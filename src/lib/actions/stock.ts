@@ -35,8 +35,8 @@ export async function recordMovement(formData: FormData): Promise<ActionResult> 
       break;
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("record_movement", {
+  const db = await createClient();
+  const { error } = await db.rpc("record_movement", {
     p_type: v.type,
     p_product_id: v.product_id,
     p_qty: v.qty,
@@ -59,8 +59,8 @@ export async function createBatch(formData: FormData): Promise<ActionResult> {
   if (!parsed.success) return fromZodError(parsed.error);
   const v = parsed.data;
 
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("create_batch", {
+  const db = await createClient();
+  const { error } = await db.rpc("create_batch", {
     p_facility_id: v.facility_id,
     p_product_id: v.product_id,
     p_target_qty: v.target_qty,
@@ -80,8 +80,8 @@ export async function startBatch(id: string): Promise<ActionResult> {
   const auth = await authorize("owner", "manager", "staff_ops");
   if (!auth.ok) return auth;
   if (!batchId.safeParse(id).success) return failure("Invalid batch");
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("start_batch", { p_batch_id: id });
+  const db = await createClient();
+  const { error } = await db.rpc("start_batch", { p_batch_id: id });
   if (error) return fromDbError(error);
   revalidateAll();
   return success("Batch started");
@@ -93,8 +93,8 @@ export async function completeBatch(formData: FormData): Promise<ActionResult> {
   const parsed = completeBatchSchema.safeParse(formToObject(formData));
   if (!parsed.success) return fromZodError(parsed.error);
 
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("complete_batch", {
+  const db = await createClient();
+  const { error } = await db.rpc("complete_batch", {
     p_batch_id: parsed.data.batch_id,
     p_actual_qty: parsed.data.actual_qty,
   });
@@ -108,8 +108,8 @@ export async function cancelBatch(id: string): Promise<ActionResult> {
   const auth = await authorize("owner", "manager", "staff_ops");
   if (!auth.ok) return auth;
   if (!batchId.safeParse(id).success) return failure("Invalid batch");
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("cancel_batch", { p_batch_id: id });
+  const db = await createClient();
+  const { error } = await db.rpc("cancel_batch", { p_batch_id: id });
   if (error) return fromDbError(error);
   revalidateAll();
   return success("Batch cancelled");

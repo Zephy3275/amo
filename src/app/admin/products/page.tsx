@@ -16,14 +16,14 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
   const q = param(sp.q).toLowerCase();
   const category = param(sp.category);
 
-  const supabase = await createClient();
+  const db = await createClient();
   const [productsRes, stock, facilitiesRes, costs] = await Promise.all([
-    supabase.from("products").select("*").order("name_en"),
-    fetchProductStock(supabase),
-    supabase.from("facilities").select("id, code, name"),
+    db.from("products").select("*").order("name_en"),
+    fetchProductStock(db),
+    db.from("facilities").select("id, code, name"),
     // Owner only. For anyone else RLS returns no rows, and we do not even ask.
     isOwner
-      ? supabase
+      ? db
           .from("product_costs")
           .select("product_id, cost_price, currency, effective_from")
           .order("effective_from", { ascending: false })

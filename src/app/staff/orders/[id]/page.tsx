@@ -10,8 +10,8 @@ export const metadata = { title: "Order" };
 export default async function StaffOrderPage(props: PageProps<"/staff/orders/[id]">) {
   await requireRole("staff_sales");
   const { id } = await props.params;
-  const supabase = await createClient();
-  const bundle = await fetchOrderBundle(supabase, id);
+  const db = await createClient();
+  const bundle = await fetchOrderBundle(db, id);
   if (!bundle) notFound();
   return <OrderDetail bundle={bundle} basePath="/staff/orders" backHref="/staff" canBackdate={false} canVoid={false} canCancelConfirmed={false} />;
 }

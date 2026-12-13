@@ -12,11 +12,11 @@ export const metadata = { title: "Record movement" };
 export default async function StaffMovementPage() {
   const user = await requireRole("staff_ops");
   const t = await getTranslations("movement");
-  const supabase = await createClient();
+  const db = await createClient();
   const facilityId = user.profile.facility_id;
   const [opts, recentRes] = await Promise.all([
-    loadFormOptions(supabase),
-    supabase
+    loadFormOptions(db),
+    db
       .from("stock_movements")
       .select("id, type, qty, reason, created_at, product:products(name_en, unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code), to_tank:tanks!stock_movements_to_tank_id_fkey(code)")
       .eq("facility_id", facilityId ?? "")

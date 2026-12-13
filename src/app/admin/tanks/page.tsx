@@ -20,11 +20,11 @@ export default async function TanksPage(props: PageProps<"/admin/tanks">) {
   const q = param(sp.q).toLowerCase();
   const facility = param(sp.facility);
 
-  const supabase = await createClient();
+  const db = await createClient();
   const [tanks, facilitiesRes, productsRes] = await Promise.all([
-    fetchTankLevels(supabase),
-    supabase.from("facilities").select("id, code, name").order("code"),
-    supabase.from("products").select("id, name_en, unit").eq("unit", "L").eq("active", true).order("name_en"),
+    fetchTankLevels(db),
+    db.from("facilities").select("id, code, name").order("code"),
+    db.from("products").select("id, name_en, unit").eq("unit", "L").eq("active", true).order("name_en"),
   ]);
   const facilities = facilitiesRes.data ?? [];
   const products = (productsRes.data ?? []).map((p) => ({ id: p.id, name: p.name_en }));

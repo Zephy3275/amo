@@ -11,8 +11,8 @@ export const metadata = { title: "Tanks" };
 export default async function StaffTanksPage() {
   const user = await requireRole("staff_sales", "staff_ops");
   const t = await getTranslations();
-  const supabase = await createClient();
-  const tanks = await fetchTankLevels(supabase, { facilityId: user.profile.facility_id });
+  const db = await createClient();
+  const tanks = await fetchTankLevels(db, { facilityId: user.profile.facility_id });
   const volume = tanks.reduce((s, tk) => s + tk.volume, 0);
   const capacity = tanks.reduce((s, tk) => s + tk.capacity, 0);
   return (

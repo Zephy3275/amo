@@ -16,13 +16,13 @@ export function toTankOption(t: TankLevel): TankOption {
 }
 
 /** Option lists for the movement, batch and order forms. */
-export async function loadFormOptions(supabase: DB, opts: { withCustomers?: boolean } = {}) {
+export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean } = {}) {
   const [facilitiesRes, productsRes, tankLevels, customersRes] = await Promise.all([
-    supabase.from("facilities").select("id, code, name").eq("active", true).order("code"),
-    supabase.from("products").select("id, sku, name_en, name_km, unit, currency, sell_price").eq("active", true).order("name_en"),
-    fetchTankLevels(supabase),
+    db.from("facilities").select("id, code, name").eq("active", true).order("code"),
+    db.from("products").select("id, sku, name_en, name_km, unit, currency, sell_price").eq("active", true).order("name_en"),
+    fetchTankLevels(db),
     opts.withCustomers
-      ? supabase.from("customers").select("id, name").eq("active", true).order("name")
+      ? db.from("customers").select("id, name").eq("active", true).order("name")
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
   ]);
 

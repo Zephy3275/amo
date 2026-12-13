@@ -18,8 +18,8 @@ export const metadata = { title: "Receivables" };
 // and statements are Phase 4 (only if partial payment becomes common).
 export default async function ReceivablesPage() {
   await requireRole("owner", "manager");
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  const db = await createClient();
+  const { data, error } = await db
     .from("order_balances")
     .select("*")
     .in("payment_status", [...OPEN_STATUSES])

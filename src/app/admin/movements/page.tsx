@@ -25,8 +25,8 @@ export default async function MovementsPage(props: PageProps<"/admin/movements">
   const type = param(sp.type);
   const facility = param(sp.facility);
 
-  const supabase = await createClient();
-  let query = supabase
+  const db = await createClient();
+  let query = db
     .from("stock_movements")
     .select(
       "id, type, qty, reason, created_at, from_tank_id, to_tank_id, product:products(name_en, unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code), to_tank:tanks!stock_movements_to_tank_id_fkey(code), facility:facilities(id, code), order:orders(id, code), batch:production_batches(code), author:profiles(full_name)",
@@ -35,7 +35,7 @@ export default async function MovementsPage(props: PageProps<"/admin/movements">
     .limit(300);
   if ((TYPES as readonly string[]).includes(type)) query = query.eq("type", type as (typeof TYPES)[number]);
 
-  const [movesRes, opts] = await Promise.all([query, loadFormOptions(supabase)]);
+  const [movesRes, opts] = await Promise.all([query, loadFormOptions(db)]);
   if (movesRes.error) throw new Error(movesRes.error.message);
 
   const moves = (movesRes.data ?? []).filter(

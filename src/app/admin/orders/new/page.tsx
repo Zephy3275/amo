@@ -8,8 +8,8 @@ export const metadata = { title: "New order" };
 
 export default async function NewOrderPage() {
   await requireRole("owner", "manager");
-  const supabase = await createClient();
-  const opts = await loadFormOptions(supabase, { withCustomers: true });
+  const db = await createClient();
+  const opts = await loadFormOptions(db, { withCustomers: true });
   return (
     <>
       <PageHeader

@@ -18,8 +18,8 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ id:
   if (!parsed.success) return fromZodError(parsed.error);
   const v = parsed.data;
 
-  const supabase = await createClient();
-  const { data: orderId, error } = await supabase.rpc("create_order", {
+  const db = await createClient();
+  const { data: orderId, error } = await db.rpc("create_order", {
     p_customer_id: v.customer_id,
     p_facility_id: v.facility_id,
     p_currency: v.currency,
@@ -30,7 +30,7 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ id:
   });
   if (error) return fromDbError(error);
 
-  const { data: order } = await supabase.from("orders").select("code").eq("id", orderId).maybeSingle();
+  const { data: order } = await db.from("orders").select("code").eq("id", orderId).maybeSingle();
   const code = order?.code ?? "";
   revalidateAll();
   return success(v.confirm ? `Order ${code} confirmed` : `Draft ${code} saved`, { id: orderId, code });
@@ -40,8 +40,8 @@ export async function confirmOrder(id: string): Promise<ActionResult> {
   const auth = await authorize("owner", "manager", "staff_sales");
   if (!auth.ok) return auth;
   if (!uuid.safeParse(id).success) return failure("Invalid order");
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("confirm_order", { p_order_id: id });
+  const db = await createClient();
+  const { error } = await db.rpc("confirm_order", { p_order_id: id });
   if (error) return fromDbError(error);
   revalidateAll();
   return success("Order confirmed. Stock has left the tank.");
@@ -51,8 +51,8 @@ export async function markDelivered(id: string): Promise<ActionResult> {
   const auth = await authorize("owner", "manager", "staff_sales");
   if (!auth.ok) return auth;
   if (!uuid.safeParse(id).success) return failure("Invalid order");
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("mark_order_delivered", { p_order_id: id });
+  const db = await createClient();
+  const { error } = await db.rpc("mark_order_delivered", { p_order_id: id });
   if (error) return fromDbError(error);
   revalidateAll();
   return success("Order marked as delivered");
@@ -63,8 +63,8 @@ export async function cancelOrder(formData: FormData): Promise<ActionResult> {
   if (!auth.ok) return auth;
   const parsed = reasonSchema.safeParse(formToObject(formData));
   if (!parsed.success) return fromZodError(parsed.error);
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("cancel_order", { p_order_id: parsed.data.id, p_reason: parsed.data.reason });
+  const db = await createClient();
+  const { error } = await db.rpc("cancel_order", { p_order_id: parsed.data.id, p_reason: parsed.data.reason });
   if (error) return fromDbError(error);
   revalidateAll();
   return success("Order cancelled");
@@ -82,8 +82,8 @@ export async function recordPayment(formData: FormData): Promise<ActionResult> {
   const canBackdate = auth.user.profile.role === "owner" || auth.user.profile.role === "manager";
   const paidAt = canBackdate && v.paid_at ? new Date(`${v.paid_at}:00+07:00`).toISOString() : undefined;
 
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("record_payment", {
+  const db = await createClient();
+  const { error } = await db.rpc("record_payment", {
     p_order_id: v.order_id,
     p_amount: v.amount,
     p_method: v.method,
@@ -101,8 +101,8 @@ export async function voidPayment(formData: FormData): Promise<ActionResult> {
   if (!auth.ok) return auth;
   const parsed = reasonSchema.safeParse(formToObject(formData));
   if (!parsed.success) return fromZodError(parsed.error);
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("void_payment", { p_payment_id: parsed.data.id, p_reason: parsed.data.reason });
+  const db = await createClient();
+  const { error } = await db.rpc("void_payment", { p_payment_id: parsed.data.id, p_reason: parsed.data.reason });
   if (error) return fromDbError(error);
   revalidateAll();
   return success("Payment voided (kept in history)");

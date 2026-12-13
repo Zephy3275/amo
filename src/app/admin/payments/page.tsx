@@ -25,10 +25,10 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
   const status = param(sp.status);
   const q = param(sp.q).toLowerCase();
 
-  const supabase = await createClient();
+  const db = await createClient();
   const [ordersRes, paymentsRes] = await Promise.all([
-    supabase.from("order_balances").select("*").in("status", ["confirmed", "delivered"]).order("created_at", { ascending: false }),
-    supabase.from("payments").select("order_id, amount, currency, paid_at").is("voided_at", null),
+    db.from("order_balances").select("*").in("status", ["confirmed", "delivered"]).order("created_at", { ascending: false }),
+    db.from("payments").select("order_id, amount, currency, paid_at").is("voided_at", null),
   ]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);

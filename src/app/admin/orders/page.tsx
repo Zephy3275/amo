@@ -23,13 +23,13 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   const status = param(sp.status);
   const facility = param(sp.facility);
 
-  const supabase = await createClient();
-  let query = supabase.from("order_balances").select("*").order("created_at", { ascending: false }).limit(300);
+  const db = await createClient();
+  let query = db.from("order_balances").select("*").order("created_at", { ascending: false }).limit(300);
   if ((STATUSES as readonly string[]).includes(status)) query = query.eq("status", status as (typeof STATUSES)[number]);
   if (facility) query = query.eq("facility_code", facility);
   if (q) query = query.or(`code.ilike.*${q}*,customer_name.ilike.*${q}*`);
 
-  const [ordersRes, facilitiesRes] = await Promise.all([query, supabase.from("facilities").select("code, name").order("code")]);
+  const [ordersRes, facilitiesRes] = await Promise.all([query, db.from("facilities").select("code, name").order("code")]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);
   const litres = orders.filter((o) => o.status !== "cancelled" && o.status !== "draft").reduce((s, o) => s + o.litres, 0);

@@ -19,10 +19,10 @@ export default async function CustomersPage(props: PageProps<"/admin/customers">
   const q = param(sp.q).toLowerCase();
   const type = param(sp.type);
 
-  const supabase = await createClient();
+  const db = await createClient();
   const [customersRes, ordersRes] = await Promise.all([
-    supabase.from("customers").select("*").order("name"),
-    supabase.from("order_balances").select("*").in("status", ["confirmed", "delivered"]),
+    db.from("customers").select("*").order("name"),
+    db.from("order_balances").select("*").in("status", ["confirmed", "delivered"]),
   ]);
   if (customersRes.error) throw new Error(customersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);

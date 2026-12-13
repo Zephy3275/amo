@@ -17,8 +17,8 @@ const TYPE_ICON = { storage: WarehouseIcon, blending: CylinderIcon, refinery: Fa
 
 export default async function FacilitiesPage() {
   await requireRole("owner", "manager");
-  const supabase = await createClient();
-  const [facilitiesRes, tanks] = await Promise.all([supabase.from("facilities").select("*").order("code"), fetchTankLevels(supabase)]);
+  const db = await createClient();
+  const [facilitiesRes, tanks] = await Promise.all([db.from("facilities").select("*").order("code"), fetchTankLevels(db)]);
   if (facilitiesRes.error) throw new Error(facilitiesRes.error.message);
   const facilities = facilitiesRes.data ?? [];
 

@@ -28,16 +28,16 @@ export default async function ProductionPage(props: PageProps<"/admin/production
   const q = param(sp.q).toLowerCase();
   const status = param(sp.status);
 
-  const supabase = await createClient();
+  const db = await createClient();
   const [batchesRes, opts, movesToday] = await Promise.all([
-    supabase
+    db
       .from("production_batches")
       .select(
         "id, code, status, target_qty, actual_qty, scheduled_for, completed_at, created_at, output_tank_id, facility:facilities(code, name), product:products(name_en), output_tank:tanks(code), supervisor:profiles(full_name)",
       )
       .order("created_at", { ascending: false }),
-    loadFormOptions(supabase),
-    supabase.from("stock_movements").select("id", { count: "exact", head: true }).gte("created_at", khDayStartISO(0)),
+    loadFormOptions(db),
+    db.from("stock_movements").select("id", { count: "exact", head: true }).gte("created_at", khDayStartISO(0)),
   ]);
   if (batchesRes.error) throw new Error(batchesRes.error.message);
   const batches = batchesRes.data ?? [];

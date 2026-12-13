@@ -29,27 +29,27 @@ export const metadata = { title: "Dashboard" };
 export default async function DashboardPage() {
   const user = await requireRole("owner", "manager");
   const isOwner = user.profile.role === "owner";
-  const supabase = await createClient();
+  const db = await createClient();
   const today = khDayStartISO(0);
   const weekStart = khDayStartISO(6);
 
   const [todayOrdersRes, openOrdersRes, movesRes, recentRes, batchesRes, tanks, stock, productsRes] = await Promise.all([
-    supabase.from("order_balances").select("*").in("status", ["confirmed", "delivered"]).gte("confirmed_at", today),
-    supabase.from("order_balances").select("*").in("payment_status", [...OPEN_STATUSES]),
-    supabase.from("stock_movements").select("type, qty, created_at, order_id, from_tank_id, to_tank_id").gte("created_at", weekStart),
-    supabase
+    db.from("order_balances").select("*").in("status", ["confirmed", "delivered"]).gte("confirmed_at", today),
+    db.from("order_balances").select("*").in("payment_status", [...OPEN_STATUSES]),
+    db.from("stock_movements").select("type, qty, created_at, order_id, from_tank_id, to_tank_id").gte("created_at", weekStart),
+    db
       .from("stock_movements")
       .select("id, type, qty, created_at, reason, product:products(name_en, unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code), to_tank:tanks!stock_movements_to_tank_id_fkey(code)")
       .order("created_at", { ascending: false })
       .limit(7),
-    supabase
+    db
       .from("production_batches")
       .select("id, code, status, target_qty, scheduled_for, product:products(name_en), facility:facilities(code)")
       .in("status", ["in_progress", "scheduled"])
       .order("scheduled_for", { ascending: true }),
-    fetchTankLevels(supabase),
-    fetchProductStock(supabase),
-    supabase.from("products").select("id, name_en, unit, low_stock_at").eq("active", true),
+    fetchTankLevels(db),
+    fetchProductStock(db),
+    db.from("products").select("id, name_en, unit, low_stock_at").eq("active", true),
   ]);
 
   const todayOrders = (todayOrdersRes.data ?? []).map(toOrderBalance);
@@ -83,7 +83,7 @@ export default async function DashboardPage() {
   const totalVolume = activeTanks.reduce((s, t) => s + t.volume, 0);
   const totalCapacity = activeTanks.reduce((s, t) => s + t.capacity, 0);
 
-  const profit = isOwner ? await ownerGrossProfit(supabase, weekStart) : null;
+  const profit = isOwner ? await ownerGrossProfit(db, weekStart) : null;
 
   return (
     <>
@@ -247,14 +247,14 @@ export default async function DashboardPage() {
 }
 
 /** Owner only: revenue minus cost for confirmed lines in the period (same currency only). */
-async function ownerGrossProfit(supabase: Awaited<ReturnType<typeof createClient>>, since: string) {
+async function ownerGrossProfit(db: Awaited<ReturnType<typeof createClient>>, since: string) {
   const [itemsRes, costsRes] = await Promise.all([
-    supabase
+    db
       .from("order_items")
       .select("qty, line_total, product_id, ord:orders!inner(currency, confirmed_at, status)")
       .gte("ord.confirmed_at", since)
       .in("ord.status", ["confirmed", "delivered"]),
-    supabase.from("product_costs").select("product_id, cost_price, currency, effective_from").order("effective_from", { ascending: false }),
+    db.from("product_costs").select("product_id, cost_price, currency, effective_from").order("effective_from", { ascending: false }),
   ]);
   const costs = costsRes.data ?? [];
   const result: Record<Currency, { revenue: number; cost: number }> & { missingCosts: number } = {
