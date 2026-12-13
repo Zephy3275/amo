@@ -33,23 +33,33 @@ function payloadOf(jwt: string): Record<string, unknown> | null {
   }
 }
 
-export const getSessionToken = cache(async (): Promise<SessionToken | null> => {
-  if (!isNeonConfigured()) return null;
+/**
+ * GET {Neon Auth}/<path> as the signed-in user. Never writes cookies, so it
+ * works in Server Components. status 0 = not configured or unreachable.
+ */
+export async function neonAuthGet<T>(
+  path: string,
+  query: Record<string, string> = {},
+): Promise<{ status: number; data: T | null }> {
+  if (!isNeonConfigured()) return { status: 0, data: null };
   const cookie = neonAuthCookies((await headers()).get("cookie"));
-  if (!cookie) return null;
+  if (!cookie) return { status: 401, data: null };
 
-  let response: Response;
+  const url = new URL(path, NEON_AUTH_BASE_URL.endsWith("/") ? NEON_AUTH_BASE_URL : `${NEON_AUTH_BASE_URL}/`);
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
   try {
-    const base = NEON_AUTH_BASE_URL.endsWith("/") ? NEON_AUTH_BASE_URL : `${NEON_AUTH_BASE_URL}/`;
-    response = await fetch(new URL("token", base), { headers: { cookie }, cache: "no-store" });
+    const response = await fetch(url, { headers: { cookie }, cache: "no-store" });
+    if (!response.ok) return { status: response.status, data: null };
+    return { status: response.status, data: (await response.json().catch(() => null)) as T | null };
   } catch (error) {
-    console.error("[auth] Neon Auth /token unreachable:", error instanceof Error ? error.message : error);
-    return null;
+    console.error(`[auth] Neon Auth ${path} unreachable:`, error instanceof Error ? error.message : error);
+    return { status: 0, data: null };
   }
-  if (!response.ok) return null; // 401: no valid session
+}
 
-  const body = (await response.json().catch(() => null)) as { token?: unknown } | null;
-  const jwt = typeof body?.token === "string" ? body.token : null;
+export const getSessionToken = cache(async (): Promise<SessionToken | null> => {
+  const { data } = await neonAuthGet<{ token?: unknown }>("token"); // 401: no valid session
+  const jwt = typeof data?.token === "string" ? data.token : null;
   const claims = jwt ? payloadOf(jwt) : null;
   if (!jwt || typeof claims?.sub !== "string") return null;
   return { jwt, userId: claims.sub, email: typeof claims.email === "string" ? claims.email : "" };

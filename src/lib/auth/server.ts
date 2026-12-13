@@ -19,3 +19,24 @@ export function getAuth(): NeonAuth {
   });
   return instance;
 }
+
+type AuthResult<T> = Promise<{
+  data: T | null;
+  error: { status: number; statusText?: string; message?: string; code?: string } | null;
+}>;
+
+/**
+ * Better Auth's admin plugin, as far as we use it. @neon/auth 0.8.2 routes
+ * auth.admin.* to it at runtime (POST /admin/<endpoint>) but types it as
+ * `unknown`. Answers only a caller with Neon Auth's `admin` role.
+ */
+export type NeonAdminApi = {
+  createUser(args: { email: string; password: string; name: string; role?: string }): AuthResult<{ user: { id: string; email: string } }>;
+  setRole(args: { userId: string; role: string }): AuthResult<{ user: { id: string } }>;
+  banUser(args: { userId: string; banReason?: string }): AuthResult<{ user: { id: string } }>;
+  unbanUser(args: { userId: string }): AuthResult<{ user: { id: string } }>;
+};
+
+export function getAdminApi(): NeonAdminApi {
+  return getAuth().admin as NeonAdminApi;
+}

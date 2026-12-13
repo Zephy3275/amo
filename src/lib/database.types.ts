@@ -1,9 +1,8 @@
-// Hand-written to match `supabase gen types typescript` output for the
-// migrations in supabase/migrations. Regenerate (and overwrite this file)
-// once a database is linked:
-//   npx supabase gen types typescript --project-id <ref> > src/lib/database.types.ts
-// or, with the local stack running:
-//   npx supabase gen types typescript --local > src/lib/database.types.ts
+// Types of the database as the Neon Data API exposes it, for
+// NeonPostgrestClient<Database>. Kept by hand in the format of
+// `supabase gen types typescript` (that generator needs Docker). When a
+// migration in db/migrations adds or changes a table, view or function,
+// update the matching entry here.
 
 export type Json =
   | string
@@ -694,6 +693,16 @@ export type Database = {
       }
     }
     Functions: {
+      admin_upsert_profile: {
+        Args: {
+          p_active?: boolean
+          p_facility_id?: string
+          p_full_name: string
+          p_role: Database["public"]["Enums"]["user_role"]
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       cancel_batch: { Args: { p_batch_id: string }; Returns: undefined }
       cancel_order: {
         Args: { p_order_id: string; p_reason: string }

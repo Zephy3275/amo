@@ -1,14 +1,37 @@
 "use server";
 
-import { authorize } from "@/lib/auth";
+import { authorize, type UserRole } from "@/lib/auth";
+import { getAdminApi } from "@/lib/auth/server";
 import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/db/server";
 import { formToObject } from "@/lib/validation/common";
 import { createUserSchema, updateProfileSchema } from "@/lib/validation/users";
 import { revalidateAll } from "./revalidate";
 
-/** Owner only. Creates the auth user with the Admin API (secret key, server side). */
+// OWNER ONLY. Logins live in Neon Auth (its admin API answers Neon Auth
+// admins only); roles, facilities and access live in public.profiles,
+// written through the owner-only admin_upsert_profile() function.
+
+const NOT_NEON_ADMIN =
+  "your login needs Neon Auth's admin role (Neon console -> Auth -> Users -> ... -> Make admin), then sign in again.";
+
+function neonError(error: { status?: number; message?: string }): string {
+  return error.status === 401 || error.status === 403 ? NOT_NEON_ADMIN : (error.message ?? "Neon Auth request failed.");
+}
+
+/** Owners are Neon Auth admins (so they can manage users); deactivated users are banned, which ends their sessions. */
+async function syncLogin(userId: string, role: UserRole, active: boolean): Promise<string | null> {
+  const admin = getAdminApi();
+  const roleResult = await admin.setRole({ userId, role: role === "owner" ? "admin" : "user" });
+  if (roleResult.error) return neonError(roleResult.error);
+  const banResult = active
+    ? await admin.unbanUser({ userId })
+    : await admin.banUser({ userId, banReason: "Deactivated in OILY" });
+  if (banResult.error) return neonError(banResult.error);
+  return null;
+}
+
+/** Creates the login in Neon Auth, then its profile. */
 export async function createUser(formData: FormData): Promise<ActionResult> {
   const auth = await authorize("owner");
   if (!auth.ok) return auth;
@@ -16,38 +39,30 @@ export async function createUser(formData: FormData): Promise<ActionResult> {
   if (!parsed.success) return fromZodError(parsed.error);
   const v = parsed.data;
 
-  const admin = createAdminClient();
-  if (!admin) return failure("Set SUPABASE_SECRET_KEY on the server to add users from this screen.");
-
-  const supabase = await createClient();
-  let facilityCode: string | undefined;
-  if (v.facility_id) {
-    const { data: facility } = await supabase.from("facilities").select("code").eq("id", v.facility_id).maybeSingle();
-    facilityCode = facility?.code;
-  }
-
-  const { data, error } = await admin.auth.admin.createUser({
+  const { data, error } = await getAdminApi().createUser({
     email: v.email,
     password: v.password,
-    email_confirm: true,
-    user_metadata: { full_name: v.full_name },
-    // app_metadata can only be set with the secret key; the profile trigger trusts it
-    app_metadata: { role: v.role, ...(facilityCode ? { facility_code: facilityCode } : {}) },
+    name: v.full_name,
+    role: v.role === "owner" ? "admin" : "user",
   });
-  if (error || !data.user) return failure(error?.message ?? "Could not create the user");
+  if (error || !data?.user) return failure(`Could not create the login: ${error ? neonError(error) : "no user returned."}`);
 
-  // The trigger already created the profile; make sure it matches the form.
-  const { error: profileError } = await supabase
-    .from("profiles")
-    .update({ full_name: v.full_name, role: v.role, facility_id: v.facility_id ?? null, active: true })
-    .eq("id", data.user.id);
-  if (profileError) return fromDbError(profileError);
-
+  const db = await createClient();
+  const { error: profileError } = await db.rpc("admin_upsert_profile", {
+    p_user_id: data.user.id,
+    p_full_name: v.full_name,
+    p_role: v.role,
+    p_facility_id: v.facility_id ?? undefined,
+    p_active: true,
+  });
   revalidateAll();
+  if (profileError) {
+    return failure(`The login was created, but not its profile (${fromDbError(profileError).error}). Use "Give access" on it in the list.`);
+  }
   return success(`${v.full_name} can now sign in`);
 }
 
-/** Owner only (RLS): change name, role, facility or deactivate. */
+/** Changes name, role, facility or access; also gives access to a login without a profile. */
 export async function updateProfile(formData: FormData): Promise<ActionResult> {
   const auth = await authorize("owner");
   if (!auth.ok) return auth;
@@ -55,15 +70,18 @@ export async function updateProfile(formData: FormData): Promise<ActionResult> {
   if (!parsed.success) return fromZodError(parsed.error);
   const v = parsed.data;
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("profiles")
-    .update({ full_name: v.full_name, role: v.role, facility_id: v.facility_id ?? null, active: v.active })
-    .eq("id", v.id)
-    .select("id");
+  const db = await createClient();
+  const { error } = await db.rpc("admin_upsert_profile", {
+    p_user_id: v.id,
+    p_full_name: v.full_name,
+    p_role: v.role,
+    p_facility_id: v.facility_id ?? undefined,
+    p_active: v.active,
+  });
   if (error) return fromDbError(error);
-  if (!data?.length) return failure("You do not have permission to change this user.");
-
   revalidateAll();
-  return success("User updated");
+
+  const loginError = await syncLogin(v.id, v.role, v.active);
+  if (loginError) return failure(`Profile saved, but the login was not updated: ${loginError}`);
+  return success(v.active ? "User updated" : "User deactivated and signed out");
 }

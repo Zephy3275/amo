@@ -1,6 +1,6 @@
 "use client";
 
-import { PencilIcon, PlusIcon } from "lucide-react";
+import { KeyRoundIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { Field } from "@/components/field";
 import { Input } from "@/components/ui/input";
@@ -54,8 +54,8 @@ export function CreateUserDialog({ facilities, enabled }: { facilities: Facility
       title="Add user"
       description={
         enabled
-          ? "Creates the login with the Admin API on the server. Share the password with the person; they can change it later."
-          : "SUPABASE_SECRET_KEY is not set on the server, so users cannot be created from here."
+          ? "Creates the login in Neon Auth, then its profile. Share the password with the person; they can change it later."
+          : "Your login is not a Neon Auth admin yet, so users cannot be created here (see the note on this page)."
       }
       triggerLabel={<><PlusIcon /> Add User</>}
       triggerSize="lg"
@@ -85,18 +85,25 @@ export function CreateUserDialog({ facilities, enabled }: { facilities: Facility
 export function EditUserDialog({
   user,
   facilities,
+  grantAccess = false,
 }: {
   user: { id: string; fullName: string; role: string; facilityId: string | null; active: boolean };
   facilities: FacilityOption[];
+  /** A Neon Auth login without a profile (e.g. a self sign-up): saving gives it access. */
+  grantAccess?: boolean;
 }) {
   return (
     <FormDialog
-      title={`Edit ${user.fullName}`}
-      description="Role changes apply on the user's next page load. Deactivated users keep their history but lose all access."
-      triggerLabel={<PencilIcon />}
+      title={grantAccess ? `Give access to ${user.fullName}` : `Edit ${user.fullName}`}
+      description={
+        grantAccess
+          ? "This login has no profile, so it sees nothing. Pick a role (and a facility for staff) to give it access."
+          : "Role changes apply on the user's next page load. Deactivating also blocks the login and signs the user out; their history stays."
+      }
+      triggerLabel={grantAccess ? <KeyRoundIcon /> : <PencilIcon />}
       triggerVariant="ghost"
       triggerSize="icon-sm"
-      triggerAriaLabel="Edit user"
+      triggerAriaLabel={grantAccess ? "Give access" : "Edit user"}
       action={updateProfile}
     >
       {(err) => (
