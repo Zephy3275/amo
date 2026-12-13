@@ -13,6 +13,7 @@
 // Requires npm run db:migrate and npm run db:seed first.
 import pg from "pg";
 import { ORIGIN, signIn, signUp } from "./lib/neon-session.mjs";
+import { pgConnectionString } from "./lib/pg-connection.mjs";
 import { seedActivity } from "./seed-activity.mjs";
 
 function fail(message) {
@@ -31,7 +32,7 @@ const TEST_USERS = [
   { key: "ops", email: "ops@oily.test", full_name: "Rithy Phan", role: "staff_ops", facility: "PP-REF" },
 ];
 
-const db = new pg.Client({ connectionString: url });
+const db = new pg.Client({ connectionString: pgConnectionString(url) });
 await db.connect();
 try {
   const { rows: facilities } = await db.query("select id, code from public.facilities");

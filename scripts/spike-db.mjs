@@ -6,6 +6,7 @@
 // Runs as the database owner over DATABASE_URL_UNPOOLED, which must be the
 // development branch's (it creates and drops public.spike_* objects only).
 import pg from "pg";
+import { pgConnectionString } from "./lib/pg-connection.mjs";
 
 const url = process.env.DATABASE_URL_UNPOOLED;
 if (!url) {
@@ -14,7 +15,7 @@ if (!url) {
 }
 
 const drop = process.argv.includes("--drop");
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client({ connectionString: pgConnectionString(url) });
 await client.connect();
 const one = async (sql) => (await client.query(sql)).rows;
 

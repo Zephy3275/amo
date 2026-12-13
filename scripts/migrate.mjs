@@ -14,6 +14,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { pgConnectionString } from "./lib/pg-connection.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = join(ROOT, "db", "migrations");
@@ -53,7 +54,7 @@ const host = (() => {
   }
 })();
 
-const client = new pg.Client({ connectionString: url });
+const client = new pg.Client({ connectionString: pgConnectionString(url) });
 client.on("notice", (n) => console.log(`    ${n.severity ?? "NOTICE"}: ${n.message}`));
 await client.connect();
 
