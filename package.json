@@ -8,10 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "db:push": "node --env-file=.env.local scripts/db-push.mjs",
     "seed": "node --env-file=.env.local scripts/seed.mjs",
     "test:rls": "node --env-file=.env.local scripts/test-rls.mjs",
-    "test:db": "node scripts/test-db.mjs"
+    "test:db": "node scripts/test-db.mjs",
+    "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
+    "db:seed": "node --env-file=.env.local scripts/migrate.mjs --seed"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.14",
