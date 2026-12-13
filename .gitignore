@@ -43,6 +43,3 @@ next-env.d.ts
 # OILY: keep the env template, never the real secrets
 !.env.example
 
-# Supabase CLI local state
-supabase/.temp/
-supabase/.branches/

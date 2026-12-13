@@ -35,7 +35,7 @@ create table public.facilities (
 );
 
 create table public.profiles (
-  id uuid primary key references auth.users on delete cascade,
+  id uuid primary key,                      -- the Neon Auth user id (foreign key added at the end)
   full_name text not null,
   role public.user_role not null default 'staff_sales',
   facility_id uuid references public.facilities,   -- staff are tied to one facility
@@ -52,7 +52,7 @@ create table public.customers (
   credit_limit numeric(14,2) not null default 0,
   credit_currency public.currency_code not null default 'USD',
   terms_days int not null default 0,         -- 0 = due on confirmation
-  user_id uuid references auth.users,       -- set when customer gets portal login
+  user_id uuid,                             -- Neon Auth user id, set when customer gets portal login
   notes text,
   active boolean not null default true,
   created_at timestamptz not null default now()
@@ -1378,12 +1378,25 @@ create policy audit_log_select on public.audit_log for select to authenticated
   );
 
 -- =====================================================================
--- Privileges. Supabase grants ALL to anon/authenticated by default, so
--- start from nothing and grant exactly what the policies above expect.
+-- Privileges. The Neon Data API runs each request as `authenticated`
+-- (valid Neon Auth JWT) or `anonymous` (none). Start from nothing, also
+-- for objects later migrations create (in case "Grant public schema
+-- access" was ever ticked in the console), and grant exactly what the
+-- policies above expect. Requires the Data API to be enabled first:
+-- it creates both roles (NEXT-STEPS-NEON.md A4).
 -- =====================================================================
-revoke all on all tables    in schema public from anon, authenticated;
-revoke all on all sequences in schema public from anon, authenticated;
-revoke execute on all functions in schema public from public, anon, authenticated;
+revoke all on all tables    in schema public from anonymous, authenticated;
+revoke all on all sequences in schema public from anonymous, authenticated;
+revoke execute on all functions in schema public from public, anonymous, authenticated;
+-- Defaults for objects this (owner) role creates later. Per-schema REVOKE
+-- only undoes per-schema GRANTs, so revoke both ways; the global form is
+-- also the only one that removes PUBLIC's built-in EXECUTE on functions.
+alter default privileges in schema public revoke all on tables    from anonymous, authenticated;
+alter default privileges in schema public revoke all on sequences from anonymous, authenticated;
+alter default privileges in schema public revoke execute on functions from public, anonymous, authenticated;
+alter default privileges revoke all on tables    from anonymous, authenticated;
+alter default privileges revoke all on sequences from anonymous, authenticated;
+alter default privileges revoke execute on functions from public, anonymous, authenticated;
 
 grant usage on schema public to authenticated;
 
@@ -1437,53 +1450,43 @@ grant execute on function public.start_batch(uuid)                   to authenti
 grant execute on function public.complete_batch(uuid, numeric)       to authenticated;
 grant execute on function public.cancel_batch(uuid)                  to authenticated;
 
--- the service role (seed / admin scripts) keeps full access; it bypasses RLS
-grant all on all tables    in schema public to service_role;
-grant all on all sequences in schema public to service_role;
-grant execute on all functions in schema public to service_role;
+-- Scripts (migrate, seed) connect as the database owner, which bypasses
+-- RLS; Neon has no service_role.
 
 -- =====================================================================
--- New auth users get a profile. Role and facility come only from
--- app_metadata, which only the secret key (Admin API) can set. Anyone
--- who self-signs-up starts INACTIVE and has no access until the owner
--- activates them on the Users page.
+-- Login accounts live in Neon Auth (neon_auth."user"); this schema never
+-- writes there and puts no triggers on it. A login without a profile row
+-- has no access: profiles are created by the owner's Users page through
+-- admin_upsert_profile() (next migration) or by the seed script.
+--
+-- Link profiles and customer portal logins to Neon Auth users when that
+-- table exists with uuid ids. No ON DELETE CASCADE: users are banned and
+-- deactivated, never deleted. Elsewhere (a branch without Neon Auth, the
+-- offline test database) the columns stay plain uuids.
 -- =====================================================================
-create or replace function public.handle_new_user()
-returns trigger
-language plpgsql security definer
-set search_path = public
-as $$
+do $$
 declare
-  v_trusted  boolean := coalesce(new.raw_app_meta_data, '{}'::jsonb) ? 'role';
-  v_role     public.user_role := 'staff_sales';
-  v_facility uuid;
+  v_type text;
 begin
-  if v_trusted then
+  -- pg_catalog rather than information_schema, which hides columns the
+  -- current role has no privileges on.
+  select format_type(a.atttypid, a.atttypmod) into v_type
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'neon_auth' and c.relname = 'user' and a.attname = 'id' and not a.attisdropped;
+
+  if v_type = 'uuid' then
     begin
-      v_role := (new.raw_app_meta_data ->> 'role')::public.user_role;
-    exception when invalid_text_representation then
-      v_role := 'staff_sales';
-      v_trusted := false;
+      alter table public.profiles
+        add constraint profiles_id_fkey foreign key (id) references neon_auth."user" (id);
+      alter table public.customers
+        add constraint customers_user_id_fkey foreign key (user_id) references neon_auth."user" (id);
+    exception when insufficient_privilege then
+      raise warning 'No REFERENCES privilege on neon_auth."user": profiles and customers are not linked by foreign key';
     end;
-    select f.id into v_facility
-      from public.facilities f
-     where f.code = new.raw_app_meta_data ->> 'facility_code';
+  else
+    raise notice 'neon_auth."user".id is %: profiles and customers are not linked by foreign key',
+      coalesce(v_type, 'missing');
   end if;
-
-  insert into public.profiles (id, full_name, role, facility_id, active)
-  values (
-    new.id,
-    coalesce(nullif(trim(new.raw_user_meta_data ->> 'full_name'), ''), split_part(new.email, '@', 1), 'New user'),
-    v_role,
-    v_facility,
-    v_trusted
-  )
-  on conflict (id) do nothing;
-  return new;
 end $$;
-
-revoke execute on function public.handle_new_user() from public, anon, authenticated;
-
-create trigger on_auth_user_created
-  after insert on auth.users
-  for each row execute function public.handle_new_user();

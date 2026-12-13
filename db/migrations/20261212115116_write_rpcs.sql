@@ -81,10 +81,10 @@ begin
   return v_id;
 end $$;
 
-revoke execute on function public.record_movement(public.movement_type, uuid, numeric, uuid, uuid, uuid, text) from public, anon;
-revoke execute on function public.record_payment(uuid, numeric, public.payment_method, text, timestamptz) from public, anon;
-revoke execute on function public.create_batch(uuid, uuid, numeric, uuid, date, uuid) from public, anon;
+revoke execute on function public.record_movement(public.movement_type, uuid, numeric, uuid, uuid, uuid, text) from public, anonymous;
+revoke execute on function public.record_payment(uuid, numeric, public.payment_method, text, timestamptz) from public, anonymous;
+revoke execute on function public.create_batch(uuid, uuid, numeric, uuid, date, uuid) from public, anonymous;
 
-grant execute on function public.record_movement(public.movement_type, uuid, numeric, uuid, uuid, uuid, text) to authenticated, service_role;
-grant execute on function public.record_payment(uuid, numeric, public.payment_method, text, timestamptz) to authenticated, service_role;
-grant execute on function public.create_batch(uuid, uuid, numeric, uuid, date, uuid) to authenticated, service_role;
+grant execute on function public.record_movement(public.movement_type, uuid, numeric, uuid, uuid, uuid, text) to authenticated;
+grant execute on function public.record_payment(uuid, numeric, public.payment_method, text, timestamptz) to authenticated;
+grant execute on function public.create_batch(uuid, uuid, numeric, uuid, date, uuid) to authenticated;

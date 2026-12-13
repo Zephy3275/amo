@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "db:push": "node --env-file=.env.local scripts/db-push.mjs",
     "seed": "node --env-file=.env.local scripts/seed.mjs",
-    "test:rls": "node --env-file=.env.local scripts/test-rls.mjs"
+    "test:rls": "node --env-file=.env.local scripts/test-rls.mjs",
+    "test:db": "node scripts/test-db.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.14",
@@ -35,6 +36,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
@@ -42,7 +44,6 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "pg": "^8.23.1",
-    "supabase": "^3.6.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }
