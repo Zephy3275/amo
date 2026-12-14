@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { createOrder } from "@/lib/actions/sales";
-import { type Currency, formatLitres, formatMoney, formatQty } from "@/lib/format";
+import { type Currency, formatLitres, formatMoney, formatQty, formatRate, formatUnitPrice, priceIn } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { type OrderFormValues, orderFormSchema } from "@/lib/validation/sales";
 import type { CustomerOption, FacilityOption, ProductOption, TankOption } from "./types";
@@ -31,6 +31,7 @@ export function OrderForm({
   facilities,
   products,
   tanks,
+  khrPerUsd = null,
   fixedFacilityId,
   detailBase,
 }: {
@@ -38,6 +39,8 @@ export function OrderForm({
   facilities: FacilityOption[];
   products: ProductOption[];
   tanks: TankOption[];
+  /** Riel per dollar for new orders; without it only products priced in the order's currency can be sold. */
+  khrPerUsd?: number | null;
   fixedFacilityId?: string | null;
   /** Where to go after saving, e.g. "/admin/orders" -> /admin/orders/<id> */
   detailBase: string;
@@ -66,11 +69,17 @@ export function OrderForm({
   const errors = form.formState.errors;
 
   const productById = new Map(products.map((p) => [p.id, p]));
-  const currencyProducts = products.filter((p) => p.currency === currency);
+  // Every product in the order's currency: its own price, or converted at the
+  // current rate exactly as the database will when it saves the line.
+  const sellable = products.flatMap((p) => {
+    const price = priceIn(p.price, p.currency, currency, khrPerUsd);
+    return price === null ? [] : [{ ...p, orderPrice: price }];
+  });
+  const orderPrice = new Map(sellable.map((p) => [p.id, p.orderPrice]));
 
   const subtotal = (lines ?? []).reduce((sum, l) => {
-    const p = productById.get(l?.product_id ?? "");
-    return p ? sum + Math.round(toNumber(l?.qty) * p.price * 100) / 100 : sum;
+    const price = orderPrice.get(l?.product_id ?? "");
+    return price !== undefined ? sum + Math.round(toNumber(l?.qty) * price * 100) / 100 : sum;
   }, 0);
   const total = subtotal - toNumber(discount);
 
@@ -147,7 +156,7 @@ export function OrderForm({
             </NativeSelect>
           )}
         </Field>
-        <Field label={t("currency")} hint={t("onlyCurrency", { currency })}>
+        <Field label={t("currency")} hint={khrPerUsd ? t("convertedAt", { rate: formatRate(khrPerUsd) }) : t("onlyCurrency", { currency })}>
           <div className="grid h-10 grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1">
             {(["KHR", "USD"] as const).map((c) => (
               <button
@@ -157,7 +166,8 @@ export function OrderForm({
                 onClick={() => {
                   if (c === currency) return;
                   form.setValue("currency", c);
-                  replace([{ product_id: "", tank_id: "", qty: "" }]);
+                  // With a rate every line stays sellable (it is re-priced); without one, start over.
+                  if (!khrPerUsd) replace([{ product_id: "", tank_id: "", qty: "" }]);
                 }}
                 className={cn(
                   "rounded-md text-sm font-semibold transition-colors",
@@ -180,6 +190,7 @@ export function OrderForm({
           {fields.map((field, i) => {
             const line = lines?.[i];
             const product = productById.get(line?.product_id ?? "");
+            const price = product ? orderPrice.get(product.id) : undefined;
             const lineTanks = tanks.filter(
               (tk) =>
                 tk.active &&
@@ -200,9 +211,9 @@ export function OrderForm({
                     className="h-10"
                   >
                     <option value="">{t("chooseProduct")}</option>
-                    {currencyProducts.map((p) => (
+                    {sellable.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.nameEn} · {formatMoney(p.price, p.currency)}/{p.unit === "L" ? "L" : "unit"}
+                        {p.nameEn} · {formatUnitPrice(p.orderPrice, currency)}/{p.unit === "L" ? "L" : "unit"}
                       </option>
                     ))}
                   </NativeSelect>
@@ -231,11 +242,11 @@ export function OrderForm({
                 <div className="grid gap-1.5">
                   <span className="text-[13px] font-medium">{t("lineTotal")}</span>
                   <div className="num flex h-10 items-center text-sm font-semibold">
-                    {product ? formatMoney(Math.round(qty * product.price * 100) / 100, currency) : "—"}
+                    {price !== undefined ? formatMoney(Math.round(qty * price * 100) / 100, currency) : "—"}
                   </div>
-                  {product && qty > 0 ? (
+                  {product && price !== undefined && qty > 0 ? (
                     <span className="text-xs text-muted-foreground">
-                      {formatQty(qty, product.unit)} × {formatMoney(product.price, currency)}
+                      {formatQty(qty, product.unit)} × {formatUnitPrice(price, currency)}
                     </span>
                   ) : null}
                 </div>

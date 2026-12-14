@@ -95,6 +95,38 @@ export type Database = {
         }
         Relationships: []
       }
+      exchange_rates: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          khr_per_usd: number
+          note: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          khr_per_usd: number
+          note?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          khr_per_usd?: number
+          note?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exchange_rates_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       facilities: {
         Row: {
           active: boolean
@@ -189,6 +221,7 @@ export type Database = {
           due_date: string | null
           facility_id: string
           id: string
+          khr_per_usd: number | null
           notes: string | null
           status: Database["public"]["Enums"]["order_status"]
         }
@@ -203,6 +236,7 @@ export type Database = {
           due_date?: string | null
           facility_id: string
           id?: string
+          khr_per_usd?: number | null
           notes?: string | null
           status?: Database["public"]["Enums"]["order_status"]
         }
@@ -217,6 +251,7 @@ export type Database = {
           due_date?: string | null
           facility_id?: string
           id?: string
+          khr_per_usd?: number | null
           notes?: string | null
           status?: Database["public"]["Enums"]["order_status"]
         }
@@ -643,6 +678,7 @@ export type Database = {
           facility_code: string | null
           facility_id: string | null
           facility_name: string | null
+          khr_per_usd: number | null
           last_paid_at: string | null
           litres: number | null
           notes: string | null

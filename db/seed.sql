@@ -14,8 +14,9 @@ insert into public.facilities (code, name, type, location) values
   ('PP-REF',  'Phnom Penh Refinery',      'refinery', 'Phnom Penh');
 
 -- ----- Products ------------------------------------------------------
--- Bulk fuels are sold by the litre in riel; lubricants are priced in USD.
--- A product is sold in its own currency (an order is single-currency).
+-- Bulk fuels are priced by the litre in riel; lubricants are priced in USD.
+-- Orders are single-currency; with an exchange rate set, any product can be
+-- sold in either currency (its price is converted onto the order line).
 insert into public.products (sku, name_en, name_km, category, unit, sell_price, currency, low_stock_at) values
   ('DSL',          'Diesel',                              'ប្រេងម៉ាស៊ូត',                              'Diesel',     'L',    4200.00, 'KHR', 50000),
   ('PET92',        'Petrol 92',                           'សាំង 92',                                  'Petrol',     'L',    4150.00, 'KHR', 20000),

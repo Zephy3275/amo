@@ -24,6 +24,31 @@ export function formatMoney(amount: number | null | undefined, currency: Currenc
   return currency === "KHR" ? `${sign}៛${khr.format(Math.round(abs))}` : `${sign}$${usd.format(abs)}`;
 }
 
+const usdUnit = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+/** A price per litre or unit: ៛ whole; $ with 2 to 4 decimals (converted fuel prices are finer than a cent). */
+export function formatUnitPrice(amount: number | null | undefined, currency: Currency | null | undefined): string {
+  if (amount == null || currency == null) return "—";
+  return currency === "KHR" ? formatMoney(amount, "KHR") : `$${usdUnit.format(Number(amount))}`;
+}
+
+/**
+ * A product's price in an order's currency, converted exactly like the
+ * database does when it copies the price onto an order line (migration
+ * 20261214090000): whole riel, or dollars to 6 decimals. null when a
+ * conversion is needed but no exchange rate is set.
+ */
+export function priceIn(price: number, from: Currency, to: Currency, khrPerUsd: number | null): number | null {
+  if (from === to) return price;
+  if (!khrPerUsd) return null;
+  return to === "KHR" ? Math.round(price * khrPerUsd) : Math.round((price / khrPerUsd) * 1e6) / 1e6;
+}
+
+/** "៛4,100 = $1" */
+export function formatRate(khrPerUsd: number): string {
+  return `៛${new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(khrPerUsd)} = $1`;
+}
+
 /** Short money for chart axes: ៛27.3M, $1.2K. */
 export function formatMoneyCompact(amount: number, currency: Currency): string {
   return `${CURRENCY_SYMBOL[currency]}${compact.format(amount)}`;

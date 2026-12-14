@@ -78,6 +78,8 @@ export type OrderBalance = {
   units: number;
   paymentStatus: "unpaid" | "partial" | "paid" | "overdue" | null;
   daysOverdue: number;
+  /** Riel per dollar in force when the order was created (null: none set yet). */
+  khrPerUsd: number | null;
 };
 
 type OrderBalanceRow = Database["public"]["Views"]["order_balances"]["Row"];
@@ -109,6 +111,7 @@ export function toOrderBalance(r: OrderBalanceRow): OrderBalance {
     units: Number(r.units ?? 0),
     paymentStatus: (r.payment_status as OrderBalance["paymentStatus"]) ?? null,
     daysOverdue: Number(r.days_overdue ?? 0),
+    khrPerUsd: r.khr_per_usd == null ? null : Number(r.khr_per_usd),
   };
 }
 

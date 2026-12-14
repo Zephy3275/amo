@@ -1,12 +1,12 @@
 "use client";
 
-import { ArchiveIcon, ArchiveRestoreIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { saveCustomer, saveFacility, saveProduct, saveTank, setProductActive } from "@/lib/actions/catalog";
+import { saveCustomer, saveFacility, saveProduct, saveTank, setExchangeRate, setProductActive } from "@/lib/actions/catalog";
 import { type Currency, CUSTOMER_TYPE_LABELS, FACILITY_TYPE_LABELS, type ProductUnit } from "@/lib/format";
 import { CheckboxField, FormDialog } from "./form-dialog";
 import type { FacilityOption } from "./types";
@@ -51,6 +51,32 @@ export function FacilityDialog({ facility }: { facility?: FacilityRow }) {
             </Field>
           </div>
           <CheckboxField name="active" label="Active" defaultChecked={facility?.active ?? true} />
+        </>
+      )}
+    </FormDialog>
+  );
+}
+
+// ---------------------------------------------------------------- exchange rate
+export function ExchangeRateDialog({ current }: { current: number | null }) {
+  return (
+    <FormDialog
+      title="Set the exchange rate"
+      description="Riel per US dollar, used to sell a product in the other currency on orders created from now on. Orders already made keep the rate they were made with."
+      triggerLabel={<><ArrowLeftRightIcon /> {current ? "Change rate" : "Set rate"}</>}
+      triggerVariant="outline"
+      triggerSize="sm"
+      action={setExchangeRate}
+      submitLabel="Save rate"
+    >
+      {(err) => (
+        <>
+          <Field label="Riel per $1" error={err("khr_per_usd")}>
+            <Input name="khr_per_usd" inputMode="decimal" defaultValue={current ?? ""} placeholder="4100" required />
+          </Field>
+          <Field label="Note" optional error={err("note")}>
+            <Input name="note" placeholder="e.g. NBC official rate, 14 Dec" />
+          </Field>
         </>
       )}
     </FormDialog>

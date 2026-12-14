@@ -73,3 +73,11 @@ export type FacilityInput = z.infer<typeof facilitySchema>;
 export type ProductInput = z.infer<typeof productSchema>;
 export type TankInput = z.infer<typeof tankSchema>;
 export type CustomerInput = z.infer<typeof customerSchema>;
+
+// Riel per US dollar. The database also refuses anything outside 1,000-10,000.
+export const exchangeRateSchema = z.object({
+  khr_per_usd: positiveNumber("Rate").refine((n) => n >= 1000 && n <= 10000, {
+    message: "Riel per dollar is usually about 4,000: check the number",
+  }),
+  note: optionalText(200),
+});

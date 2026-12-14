@@ -1,8 +1,8 @@
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
-import { formatDate, formatDateTime, formatMoney, formatQty, PAYMENT_METHOD_LABELS } from "@/lib/format";
-import type { OrderBundle } from "@/lib/orders";
+import { formatDate, formatDateTime, formatMoney, formatQty, formatRate, formatUnitPrice, PAYMENT_METHOD_LABELS } from "@/lib/format";
+import { conversionRate, type OrderBundle } from "@/lib/orders";
 
 /**
  * Printable invoice / receipt (plain invoice; VAT fields come later per
@@ -10,6 +10,7 @@ import type { OrderBundle } from "@/lib/orders";
  */
 export function Invoice({ bundle, backHref }: { bundle: OrderBundle; backHref: string }) {
   const { order, items } = bundle;
+  const rate = conversionRate(bundle);
   const payments = bundle.payments.filter((p) => !p.voidedAt);
   const paidInFull = order.balance <= 0;
 
@@ -76,7 +77,7 @@ export function Invoice({ bundle, backHref }: { bundle: OrderBundle; backHref: s
                   ) : null}
                 </td>
                 <td className="num py-3 text-right">{formatQty(i.qty, i.unit)}</td>
-                <td className="num py-3 text-right">{formatMoney(i.unitPrice, order.currency)}</td>
+                <td className="num py-3 text-right">{formatUnitPrice(i.unitPrice, order.currency)}</td>
                 <td className="num py-3 text-right font-medium">{formatMoney(i.lineTotal, order.currency)}</td>
               </tr>
             ))}
@@ -84,6 +85,7 @@ export function Invoice({ bundle, backHref }: { bundle: OrderBundle; backHref: s
         </table>
 
         <section className="ml-auto mt-5 w-72 space-y-1.5 text-sm">
+          {rate ? <Line label="Exchange rate" value={formatRate(rate)} muted /> : null}
           <Line label="Subtotal" value={formatMoney(order.subtotal, order.currency)} />
           {order.discount ? <Line label="Discount" value={`−${formatMoney(order.discount, order.currency)}`} /> : null}
           <Line label="Total" value={formatMoney(order.total, order.currency)} strong />

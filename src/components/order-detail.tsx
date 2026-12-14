@@ -7,8 +7,8 @@ import { MovementTypeBadge, OrderStatusBadge, PaymentStatusBadge } from "@/compo
 import { TableCard, TD, TH } from "@/components/table-card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDate, formatDateTime, formatMoney, formatQty } from "@/lib/format";
-import type { OrderBundle } from "@/lib/orders";
+import { formatDate, formatDateTime, formatMoney, formatQty, formatRate, formatUnitPrice } from "@/lib/format";
+import { conversionRate, type OrderBundle } from "@/lib/orders";
 import { cn } from "@/lib/utils";
 
 /** Order page shared by /admin/orders/[id] and /staff/orders/[id]. */
@@ -33,6 +33,7 @@ export async function OrderDetail({
   const ts = await getTranslations("status");
   const tp = await getTranslations("payment");
   const { order, items, payments, movements, createdByName } = bundle;
+  const rate = conversionRate(bundle);
   const payable = (order.status === "confirmed" || order.status === "delivered") && order.balance > 0;
   const statusLabels = {
     unpaid: ts("unpaid"),
@@ -109,7 +110,7 @@ export async function OrderDetail({
                   </TableCell>
                   <TableCell className={cn(TD, "font-mono text-[13px] text-muted-foreground")}>{i.tankCode ?? "—"}</TableCell>
                   <TableCell className={cn(TD, "num text-right")}>{formatQty(i.qty, i.unit)}</TableCell>
-                  <TableCell className={cn(TD, "num text-right")}>{formatMoney(i.unitPrice, order.currency)}</TableCell>
+                  <TableCell className={cn(TD, "num text-right")}>{formatUnitPrice(i.unitPrice, order.currency)}</TableCell>
                   <TableCell className={cn(TD, "num text-right font-medium")}>{formatMoney(i.lineTotal, order.currency)}</TableCell>
                 </TableRow>
               ))}
@@ -118,6 +119,7 @@ export async function OrderDetail({
         </TableCard>
 
         <div className="space-y-3 rounded-2xl border bg-card p-5 text-sm">
+          {rate ? <Row label={t("exchangeRate")} value={formatRate(rate)} /> : null}
           <Row label={tc("subtotal")} value={formatMoney(order.subtotal, order.currency)} />
           {order.discount ? <Row label={tc("discount")} value={`−${formatMoney(order.discount, order.currency)}`} /> : null}
           <Row label={tc("total")} value={formatMoney(order.total, order.currency)} strong />

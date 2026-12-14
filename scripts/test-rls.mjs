@@ -50,6 +50,7 @@ const owner = await signedIn("owner@oily.test");
 
 await check("anon", "cannot read products", async () => refused(anon.from("products").select("id")));
 await check("anon", "cannot read orders", async () => refused(anon.from("orders").select("id")));
+await check("anon", "cannot read the exchange rate", async () => refused(anon.from("exchange_rates").select("khr_per_usd")));
 await check("anon", "cannot call RPCs", async () => Boolean((await anon.rpc("current_user_role")).error));
 await check("anon", "a junk token is refused", async () => (await rawStatus("products?select=id", "Bearer not-a-jwt")) >= 400);
 await check("anon", "a forged token (sales JWT with the owner's id) is refused", async () => {
@@ -90,6 +91,10 @@ await check("sales", "cannot promote self to owner", async () => {
   const [me] = await rows(sales.db.from("profiles").select("role").eq("id", sales.user.id));
   return me?.role === "staff_sales";
 });
+await check("sales", "reads the exchange rate", async () => (await sales.db.from("exchange_rates").select("khr_per_usd")).error === null);
+await check("sales", "cannot set the exchange rate", async () =>
+  Boolean((await sales.db.from("exchange_rates").insert({ khr_per_usd: 4100 })).error),
+);
 await check("sales", "cannot call admin_upsert_profile", async () =>
   Boolean((await sales.db.rpc("admin_upsert_profile", { p_user_id: sales.user.id, p_full_name: "x", p_role: "owner" })).error),
 );

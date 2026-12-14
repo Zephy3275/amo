@@ -102,7 +102,8 @@
     "saveDraft": "Save as draft",
     "createConfirm": "Create & confirm",
     "priceNote": "Prices are copied from the product list when the order is created.",
-    "onlyCurrency": "Showing products priced in {currency}.",
+    "onlyCurrency": "Showing products priced in {currency}. To sell every product in both currencies, the owner or manager sets an exchange rate on the Products page.",
+    "convertedAt": "All products can be sold in either currency. Prices in the other currency are converted at {rate}.",
     "confirmOrder": "Confirm order",
     "markDelivered": "Mark delivered",
     "cancelOrder": "Cancel order",
@@ -115,7 +116,8 @@
     "dueDate": "Due date",
     "receipt": "Invoice / receipt",
     "createdBy": "Created by",
-    "draftHint": "Draft: stock has not moved yet. Confirm to take the litres out of the tank."
+    "draftHint": "Draft: stock has not moved yet. Confirm to take the litres out of the tank.",
+    "exchangeRate": "Exchange rate"
   },
   "payment": {
     "title": "Record payment",

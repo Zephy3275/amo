@@ -16,7 +16,7 @@ export default async function NewOrderPage() {
         title="New order"
         subtitle="Bulk lines: product + tank + litres. Packaged lines: product + units. Confirming takes the stock out of the tank."
       />
-      <OrderForm customers={opts.customers} facilities={opts.facilities} products={opts.products} tanks={opts.tanks} detailBase="/admin/orders" />
+      <OrderForm customers={opts.customers} facilities={opts.facilities} products={opts.products} tanks={opts.tanks} khrPerUsd={opts.khrPerUsd} detailBase="/admin/orders" />
     </>
   );
 }

@@ -349,5 +349,51 @@ await as(users.sales, async () => {
   ok(!!(await fails(`select public.record_payment($1, 1, 'cash')`, [kdOrder])), "sales cannot pay an order of another facility");
 });
 
+// ---------------------------------------------------------------- exchange rate
+console.log("\nEXCHANGE RATE");
+const orderSql = (currency, item) =>
+  `select public.create_order(c.id, f.id, '${currency}', jsonb_build_array(${item})) as id
+     from public.customers c, public.facilities f, public.products p, public.tanks t
+    where c.name = 'Angkor Petro Station' and f.code = 'PP-REF' and p.sku = 'EO-5W30-1L' and t.code = 'PP-D01'`;
+const OIL_2_UNITS = `jsonb_build_object('product_id', p.id, 'qty', 2)`; // $7.50 per unit
+const DIESEL_10000 = `jsonb_build_object('product_id', t.product_id, 'tank_id', t.id, 'qty', 10000)`; // 4,200 riel per litre
+const line = async (orderId) =>
+  (await db.query(`select i.unit_price::float up, i.line_total::float lt, o.khr_per_usd::float r from public.order_items i join public.orders o on o.id = i.order_id where o.id = $1`, [orderId])).rows[0];
+
+await as(users.sales, async () => {
+  const msg = await fails(orderSql("KHR", OIL_2_UNITS));
+  ok(/exchange rate/.test(msg || ""), "before any rate is set, a product in the other currency is refused with a hint", msg);
+  ok(!!(await fails(`insert into public.exchange_rates (khr_per_usd) values (4100)`)), "sales cannot set the exchange rate");
+});
+await as(users.manager, async () => {
+  ok(!!(await fails(`insert into public.exchange_rates (khr_per_usd) values (41)`)), "an implausible rate (41) is refused");
+  ok(!!(await fails(`insert into public.exchange_rates (khr_per_usd, created_by) values (4100, $1)`, [users.owner])), "the rate's author cannot be forged");
+  await db.query(`insert into public.exchange_rates (khr_per_usd, note) values (4100, 'NBC rate')`);
+  ok(await count(`select count(*) n from public.exchange_rates where created_by = auth.uid() and khr_per_usd = 4100`) === 1, "manager sets 4,100 riel per dollar (author filled in)");
+  ok(!!(await fails(`update public.exchange_rates set khr_per_usd = 1`)), "a rate cannot be edited afterwards (add a new one)");
+});
+let usdOrder;
+await as(users.sales, async () => {
+  ok(await count(`select count(*) n from public.exchange_rates`) === 1, "sales can read the rate");
+  const khrOrder = (await db.query(orderSql("KHR", OIL_2_UNITS))).rows[0].id;
+  const k = await line(khrOrder);
+  ok(k.up === 30750 && k.lt === 61500 && k.r === 4100, "USD product on a KHR order: $7.50 -> 30,750 riel per unit", JSON.stringify(k));
+  usdOrder = (await db.query(orderSql("USD", DIESEL_10000))).rows[0].id;
+  const u = await line(usdOrder);
+  ok(u.up === 1.02439 && u.lt === 10243.9, "diesel on a USD order: 4,200 riel -> $1.024390/L, 10,000 L = $10,243.90 (exact)", JSON.stringify(u));
+  const b = (await db.query(`select total::float t, currency, khr_per_usd::float r from public.order_balances where order_id = $1`, [usdOrder])).rows[0];
+  ok(b.t === 10243.9 && b.currency === "USD" && b.r === 4100, "the order total is in dollars only and shows the rate used");
+});
+await as(users.owner, async () => {
+  await db.query(`insert into public.exchange_rates (khr_per_usd) values (4000)`);
+  const kept = await line(usdOrder);
+  ok(kept.up === 1.02439 && kept.r === 4100, "an existing order keeps its rate and prices when the rate changes", JSON.stringify(kept));
+  const fresh = await line((await db.query(orderSql("KHR", OIL_2_UNITS))).rows[0].id);
+  ok(fresh.up === 30000 && fresh.r === 4000, "new orders use the new rate ($7.50 -> 30,000 riel)", JSON.stringify(fresh));
+});
+await asAnon(async () => {
+  ok(!!(await fails(`select * from public.exchange_rates`)), "anonymous cannot read the exchange rate");
+});
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

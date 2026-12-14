@@ -3,7 +3,8 @@
 // 1. Creates the four test logins in Neon Auth (its sign-up API, like the
 //    browser); existing ones are reused.
 // 2. Writes their profiles (role, facility) over the owner connection.
-// 3. Makes owner@oily.test a Neon Auth admin, so the Users page works.
+// 3. Makes owner@oily.test a Neon Auth admin, so the Users page works, and
+//    sets a starting exchange rate (4,100 riel per dollar) if there is none.
 // 4. Seeds 30 days of demo activity (opening stock, production, orders,
 //    payments) through the ledger, over the owner connection, in one
 //    transaction. There auth.uid() is NULL, so the triggers keep the
@@ -75,6 +76,16 @@ try {
     } catch (error) {
       console.log(`  Could not make owner@oily.test a Neon Auth admin (${error.message}). ${consoleHint}`);
     }
+  }
+
+  // ---- starting exchange rate (orders can then sell any product in KHR or USD)
+  const { rows: [{ rates }] } = await db.query("select count(*)::int as rates from public.exchange_rates");
+  if (!rates) {
+    await db.query(
+      "insert into public.exchange_rates (khr_per_usd, note, created_by) values (4100, 'Demo rate (seed)', $1)",
+      [ids.owner],
+    );
+    console.log("  exchange rate set: 4,100 riel = $1 (demo)");
   }
 
   // ---- 30 days of activity -------------------------------------------------

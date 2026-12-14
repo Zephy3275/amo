@@ -10,6 +10,8 @@ export type OrderItem = {
   productName: string;
   productNameKm: string | null;
   unit: "L" | "unit";
+  /** The product's own currency; differs from the order's when the price was converted. */
+  productCurrency: "KHR" | "USD" | null;
   tankCode: string | null;
 };
 
@@ -33,6 +35,11 @@ export type OrderBundle = {
   createdByName: string | null;
 };
 
+/** The rate an order's prices were converted at, when at least one line was converted. */
+export function conversionRate({ order, items }: Pick<OrderBundle, "order" | "items">): number | null {
+  return order.khrPerUsd != null && items.some((i) => i.productCurrency && i.productCurrency !== order.currency) ? order.khrPerUsd : null;
+}
+
 /** Everything the order page and the invoice need. RLS limits what is visible (null = not found). */
 export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
@@ -43,7 +50,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
   const [itemsRes, paymentsRes, movesRes, creatorRes] = await Promise.all([
     db
       .from("order_items")
-      .select("id, qty, unit_price, line_total, product:products(name_en, name_km, unit), tank:tanks(code)")
+      .select("id, qty, unit_price, line_total, product:products(name_en, name_km, unit, currency), tank:tanks(code)")
       .eq("order_id", id)
       .order("id"),
     db
@@ -71,6 +78,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
       productName: i.product?.name_en ?? "",
       productNameKm: i.product?.name_km ?? null,
       unit: i.product?.unit ?? "L",
+      productCurrency: i.product?.currency ?? null,
       tankCode: i.tank?.code ?? null,
     })),
     payments: (paymentsRes.data ?? []).map((p) => ({

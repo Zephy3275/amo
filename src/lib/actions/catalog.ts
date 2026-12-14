@@ -2,9 +2,9 @@
 
 import { authorize } from "@/lib/auth";
 import { type ActionResult, fromDbError, fromZodError, success } from "@/lib/action-result";
-import { khDate } from "@/lib/format";
+import { formatRate, khDate } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
-import { customerSchema, facilitySchema, productSchema, tankSchema } from "@/lib/validation/catalog";
+import { customerSchema, exchangeRateSchema, facilitySchema, productSchema, tankSchema } from "@/lib/validation/catalog";
 import { formToObject } from "@/lib/validation/common";
 import { revalidateAll } from "./revalidate";
 
@@ -114,4 +114,25 @@ export async function saveCustomer(formData: FormData): Promise<ActionResult> {
 
   revalidateAll();
   return success(id ? "Customer updated" : "Customer added");
+}
+
+/**
+ * Owner or manager: the riel-per-dollar rate for orders created from now on.
+ * A rate is never edited: a new row replaces it, so every order keeps the
+ * rate it was made with and the history stays.
+ */
+export async function setExchangeRate(formData: FormData): Promise<ActionResult> {
+  const auth = await authorize("owner", "manager");
+  if (!auth.ok) return auth;
+  const parsed = exchangeRateSchema.safeParse(formToObject(formData));
+  if (!parsed.success) return fromZodError(parsed.error);
+
+  const db = await createClient();
+  const { error } = await db
+    .from("exchange_rates")
+    .insert({ khr_per_usd: parsed.data.khr_per_usd, note: parsed.data.note ?? null });
+  if (error) return fromDbError(error);
+
+  revalidateAll();
+  return success(`New orders now use ${formatRate(parsed.data.khr_per_usd)}`);
 }

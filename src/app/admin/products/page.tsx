@@ -1,10 +1,11 @@
-import { ProductDialog } from "@/components/forms/catalog-dialogs";
+import { ExchangeRateDialog, ProductDialog } from "@/components/forms/catalog-dialogs";
 import { FilterSelect, SearchInput } from "@/components/list-controls";
 import { PageHeader } from "@/components/page-header";
 import { FilterBar, TableCard } from "@/components/table-card";
 import { requireRole } from "@/lib/auth";
 import { fetchProductStock, param } from "@/lib/data";
 import { createClient } from "@/lib/db/server";
+import { formatDate, formatRate } from "@/lib/format";
 import { ProductsTable, type ProductTableRow } from "./products-table";
 
 export const metadata = { title: "Products" };
@@ -17,7 +18,7 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
   const category = param(sp.category);
 
   const db = await createClient();
-  const [productsRes, stock, facilitiesRes, costs] = await Promise.all([
+  const [productsRes, stock, facilitiesRes, costs, rateRes] = await Promise.all([
     db.from("products").select("*").order("name_en"),
     fetchProductStock(db),
     db.from("facilities").select("id, code, name"),
@@ -29,7 +30,14 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
           .order("effective_from", { ascending: false })
           .then((r) => r.data ?? [])
       : Promise.resolve([] as { product_id: string; cost_price: number; currency: string; effective_from: string }[]),
+    db
+      .from("exchange_rates")
+      .select("khr_per_usd, note, created_at, author:profiles(full_name)")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
+  const rate = rateRes.data;
   if (productsRes.error) throw new Error(productsRes.error.message);
 
   const facilityById = new Map((facilitiesRes.data ?? []).map((f) => [f.id, f]));
@@ -74,6 +82,28 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
         subtitle={`${all.length} products · ${bulk} bulk (per litre) · ${all.length - bulk} packaged`}
         actions={<ProductDialog categories={categories} isOwner={isOwner} />}
       />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-sm">
+        <div>
+          <span className="font-medium">Exchange rate </span>
+          {rate ? (
+            <>
+              <span className="num font-semibold">{formatRate(Number(rate.khr_per_usd))}</span>
+              <span className="text-muted-foreground">
+                {" "}
+                · since {formatDate(rate.created_at)}
+                {rate.author?.full_name ? ` by ${rate.author.full_name}` : ""}
+                {rate.note ? ` · ${rate.note}` : ""}
+              </span>
+            </>
+          ) : (
+            <span className="text-amber-700">not set: each product can only be sold in its own currency</span>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Prices stay in each product&apos;s own currency; orders in the other currency convert them at this rate.
+          </p>
+        </div>
+        <ExchangeRateDialog current={rate ? Number(rate.khr_per_usd) : null} />
+      </div>
       <FilterBar>
         <SearchInput placeholder="Search by name, Khmer name, SKU or category…" className="flex-1" />
         <FilterSelect param="category" allLabel="All Categories" options={categories.map((c) => ({ value: c, label: c }))} />

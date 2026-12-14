@@ -21,6 +21,7 @@ export default async function StaffNewOrderPage() {
         facilities={opts.facilities.filter((f) => f.id === facilityId)}
         products={opts.products}
         tanks={opts.tanks.filter((tk) => tk.facilityId === facilityId)}
+        khrPerUsd={opts.khrPerUsd}
         fixedFacilityId={facilityId}
         detailBase="/staff/orders"
       />

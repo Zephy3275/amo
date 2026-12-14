@@ -15,15 +15,16 @@ export function toTankOption(t: TankLevel): TankOption {
   };
 }
 
-/** Option lists for the movement, batch and order forms. */
+/** Option lists for the movement, batch and order forms (plus the current exchange rate). */
 export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean } = {}) {
-  const [facilitiesRes, productsRes, tankLevels, customersRes] = await Promise.all([
+  const [facilitiesRes, productsRes, tankLevels, customersRes, rateRes] = await Promise.all([
     db.from("facilities").select("id, code, name").eq("active", true).order("code"),
     db.from("products").select("id, sku, name_en, name_km, unit, currency, sell_price").eq("active", true).order("name_en"),
     fetchTankLevels(db),
     opts.withCustomers
       ? db.from("customers").select("id, name").eq("active", true).order("name")
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    db.from("exchange_rates").select("khr_per_usd").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   const facilities: FacilityOption[] = (facilitiesRes.data ?? []).map((f) => ({ id: f.id, code: f.code, name: f.name }));
@@ -38,5 +39,7 @@ export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean } 
   }));
   const tanks: TankOption[] = tankLevels.map(toTankOption);
   const customers: CustomerOption[] = (customersRes.data ?? []).map((c) => ({ id: c.id, name: c.name }));
-  return { facilities, products, tanks, customers, tankLevels };
+  /** Riel per dollar for new orders; null until the owner or manager sets one. */
+  const khrPerUsd = rateRes.data ? Number(rateRes.data.khr_per_usd) : null;
+  return { facilities, products, tanks, customers, tankLevels, khrPerUsd };
 }
