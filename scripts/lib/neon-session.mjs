@@ -24,21 +24,25 @@ async function post(path, body) {
 }
 
 const describe = (res, data) => `HTTP ${res.status} ${data?.code ?? ""} ${data?.message ?? res.statusText}`.replace(/\s+/g, " ").trim();
-const HINT_403 = ` (is ${ORIGIN} an allowed domain in Neon Auth on this branch?)`;
+// Better Auth answers 403 for a refused origin, but also for e.g. a banned user.
+const originHint = (res, data) =>
+  res.status === 403 && /origin/i.test(`${data?.code ?? ""} ${data?.message ?? ""}`)
+    ? ` (is ${ORIGIN} an allowed domain in Neon Auth on this branch?)`
+    : "";
 
 /** Creates a login. Returns the user, or `exists: true` when the e-mail is taken. */
 export async function signUp({ email, password, name }) {
   const { res, data } = await post("sign-up/email", { email, password, name });
   if (res.ok && data?.user?.id) return { user: data.user, exists: false };
   if (/exist/i.test(`${data?.code ?? ""} ${data?.message ?? ""}`)) return { user: null, exists: true };
-  throw new Error(`sign-up ${email}: ${describe(res, data)}${res.status === 403 ? HINT_403 : ""}`);
+  throw new Error(`sign-up ${email}: ${describe(res, data)}${originHint(res, data)}`);
 }
 
 /** Signs in; returns the user and the session cookies to send back. */
 export async function signIn(email, password) {
   const { res, data } = await post("sign-in/email", { email, password });
   if (!res.ok || !data?.user?.id) {
-    throw new Error(`sign-in ${email}: ${describe(res, data)}${res.status === 403 ? HINT_403 : ""}`);
+    throw new Error(`sign-in ${email}: ${describe(res, data)}${originHint(res, data)}`);
   }
   const cookie = res.headers
     .getSetCookie()
