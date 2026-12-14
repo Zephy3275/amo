@@ -6,7 +6,7 @@ import { isNeonConfigured } from "@/lib/env";
 // signed-out visitors to /login. Only a convenience: every layout calls
 // requireRole() and the database enforces RLS, so this is not the security.
 // Public: /login (and below), /api/auth (Neon's default) and the routes here.
-const PUBLIC_ROUTES = ["/spike"]; // B0 spike (throwaway)
+const PUBLIC_ROUTES: string[] = [];
 
 let middleware: ((request: NextRequest) => Promise<NextResponse>) | undefined;
 
