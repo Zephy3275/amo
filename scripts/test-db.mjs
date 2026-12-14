@@ -12,7 +12,7 @@
 // ticked in the console, to prove the migrations undo those grants.
 //
 // What this cannot cover: the real Data API, Neon Auth and JWTs. Those are
-// checked on the development branch by the /spike page and npm run test:rls.
+// checked on the development branch by npm run test:rls and in the browser.
 import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
