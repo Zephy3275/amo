@@ -75,7 +75,7 @@ try {
   }
 
   // One runner at a time.
-  await client.query("select pg_advisory_lock(hashtext('oily:migrations'))");
+  await client.query("select pg_advisory_lock(hashtext('amo:migrations'))");
   await client.query(`
     set client_min_messages = warning; -- no "already exists, skipping" notice on every run
     create table if not exists public._migrations (

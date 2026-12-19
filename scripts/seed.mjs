@@ -3,7 +3,7 @@
 // 1. Creates the four test logins in Neon Auth (its sign-up API, like the
 //    browser); existing ones are reused.
 // 2. Writes their profiles (role, facility) over the owner connection.
-// 3. Makes owner@oily.test a Neon Auth admin, so the Users page works, and
+// 3. Makes owner@amo.test a Neon Auth admin, so the Users page works, and
 //    sets a starting exchange rate (4,100 riel per dollar) if there is none.
 // 4. Seeds 30 days of demo activity (opening stock, production, orders,
 //    payments) through the ledger, over the owner connection, in one
@@ -25,12 +25,12 @@ if (process.env.ALLOW_SEED !== "1") fail("Refusing to seed: ALLOW_SEED=1 is not 
 const url = process.env.DATABASE_URL_UNPOOLED;
 if (!url || !process.env.NEON_AUTH_BASE_URL) fail("Set DATABASE_URL_UNPOOLED and NEON_AUTH_BASE_URL in .env.local");
 
-const PASSWORD = process.env.SEED_PASSWORD ?? "Oily-demo-2026";
+const PASSWORD = process.env.SEED_PASSWORD ?? "Amo-demo-2026";
 const TEST_USERS = [
-  { key: "owner", email: "owner@oily.test", full_name: "Chantha Meas", role: "owner", facility: null },
-  { key: "manager", email: "manager@oily.test", full_name: "Vannak Sok", role: "manager", facility: null },
-  { key: "sales", email: "sales@oily.test", full_name: "Sreymom Kim", role: "staff_sales", facility: "PP-REF" },
-  { key: "ops", email: "ops@oily.test", full_name: "Rithy Phan", role: "staff_ops", facility: "PP-REF" },
+  { key: "owner", email: "owner@amo.test", full_name: "Chantha Meas", role: "owner", facility: null },
+  { key: "manager", email: "manager@amo.test", full_name: "Vannak Sok", role: "manager", facility: null },
+  { key: "sales", email: "sales@amo.test", full_name: "Sreymom Kim", role: "staff_sales", facility: "PP-REF" },
+  { key: "ops", email: "ops@amo.test", full_name: "Rithy Phan", role: "staff_ops", facility: "PP-REF" },
 ];
 
 const db = new pg.Client({ connectionString: pgConnectionString(url) });
@@ -66,15 +66,15 @@ try {
 
   // ---- owner = Neon Auth admin (Users page) ------------------------------
   // Same change as the console's "Make admin" (Better Auth's role column).
-  const consoleHint = "In the Neon console: Auth -> Users -> ... next to owner@oily.test -> Make admin.";
+  const consoleHint = "In the Neon console: Auth -> Users -> ... next to owner@amo.test -> Make admin.";
   if (ownerUser?.role === "admin") {
-    console.log("  owner@oily.test is a Neon Auth admin");
+    console.log("  owner@amo.test is a Neon Auth admin");
   } else {
     try {
       const { rowCount } = await db.query(`update neon_auth."user" set role = 'admin' where id = $1`, [ids.owner]);
-      console.log(rowCount ? "  owner@oily.test is now a Neon Auth admin" : `  owner@oily.test not found in neon_auth."user". ${consoleHint}`);
+      console.log(rowCount ? "  owner@amo.test is now a Neon Auth admin" : `  owner@amo.test not found in neon_auth."user". ${consoleHint}`);
     } catch (error) {
-      console.log(`  Could not make owner@oily.test a Neon Auth admin (${error.message}). ${consoleHint}`);
+      console.log(`  Could not make owner@amo.test a Neon Auth admin (${error.message}). ${consoleHint}`);
     }
   }
 

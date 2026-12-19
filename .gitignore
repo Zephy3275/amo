@@ -40,6 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# OILY: keep the env template, never the real secrets
+# AMO: keep the env template, never the real secrets
 !.env.example
 

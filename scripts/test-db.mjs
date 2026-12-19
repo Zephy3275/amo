@@ -97,10 +97,10 @@ const mkProfile = (id, fullName, role, facilityCode = null) =>
     [id, fullName, role, facilityCode],
   );
 const users = {
-  owner: await mkUser("owner@oily.test", "Chantha Meas"),
-  manager: await mkUser("manager@oily.test", "Vannak Sok"),
-  sales: await mkUser("sales@oily.test", "Sreymom Kim"),
-  ops: await mkUser("ops@oily.test", "Rithy Phan"),
+  owner: await mkUser("owner@amo.test", "Chantha Meas"),
+  manager: await mkUser("manager@amo.test", "Vannak Sok"),
+  sales: await mkUser("sales@amo.test", "Sreymom Kim"),
+  ops: await mkUser("ops@amo.test", "Rithy Phan"),
 };
 await mkProfile(users.owner, "Chantha Meas", "owner");
 await mkProfile(users.manager, "Vannak Sok", "manager");
@@ -242,7 +242,7 @@ await asAnon(async () => {
 
 // ---------------------------------------------------------------- user admin
 console.log("\nUSER ADMIN");
-const newcomer = await mkUser("new.staff@oily.test", "Dara Chan");
+const newcomer = await mkUser("new.staff@amo.test", "Dara Chan");
 const ppRef = (await db.query(`select id from public.facilities where code = 'PP-REF'`)).rows[0].id;
 await as(users.manager, async () => {
   ok(!!(await fails(`select public.admin_upsert_profile($1, 'Dara Chan', 'staff_sales', $2)`, [newcomer, ppRef])), "manager cannot create profiles");

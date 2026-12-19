@@ -1,28 +1,29 @@
-# OILY Operations System
+# AMO Operations System
 
-Bulk fuel (≈90%, sold by the litre from tanks) and packaged lubricants (≈10%, per unit) for OILY, Cambodia.
-One Next.js app with three portals: **Admin** `/admin` (owner, manager), **Staff** `/staff` (sales, plant/warehouse),
-**Customer** `/portal` (placeholder until Phase 4). English + Khmer, KHR + USD.
+Operations system for **AMO (Apex Mega Oil)**, Cambodia: bulk fuel (≈90%, sold by the litre from tanks) and packaged
+lubricants (≈10%, per unit). One Next.js app with three portals: **Admin** `/admin` (owner, manager), **Staff**
+`/staff` (sales, plant/warehouse), **Customer** `/portal` (placeholder). English + Khmer, KHR + USD.
 
-Built from [`../PLAN.md`](../PLAN.md). Prototype screenshots: [`docs/reference/`](docs/reference/).
 Database, login and data access run on **Neon** (Postgres + Neon Auth + Neon Data API). There is no local database
 and no Docker: development uses the Neon branch `development`, the live site will use the branch `production`.
+Prototype screenshots: [`docs/reference/`](docs/reference/). The plans and handoff notes are kept outside this repo.
 
 ---
 
 ## Run it
 
-1. **Set up Neon** (once, in the browser): project `oily` in **Singapore** on Postgres 18, a `development` branch, Neon
-   Auth on (e-mail + password, `localhost` allowed), Data API on with **Use Neon Auth** ticked and **Grant public schema
-   access** unticked. Click-by-click: `NEXT-STEPS-NEON.md` Part A.
+1. **Set up Neon** (once, in the browser): a project in **Singapore** (`aws-ap-southeast-1`) on Postgres 18, a
+   `development` branch, Neon Auth on (e-mail + password, `localhost` allowed), Data API on with **Use Neon Auth**
+   ticked and **Grant public schema access** unticked (the migrations set the grants themselves).
 2. **Fill in `.env.local`** (copy `.env.example`) with the `development` branch's values:
    - `NEON_AUTH_BASE_URL`: Auth → Configuration → Auth URL
    - `NEON_AUTH_COOKIE_SECRET`: `openssl rand -base64 32` (32+ characters, a different one per environment)
    - `NEON_DATA_API_URL`: Data API → API URL
    - `DATABASE_URL` / `DATABASE_URL_UNPOOLED`: Connect → connection string with pooling on / off
    - `ALLOW_SEED=1` (development only: allows the demo data)
-3. **Create the schema + catalogue**: `npm run db:migrate` then `npm run db:seed`, then in the Neon console click
-   **Data API → Refresh schema cache** (the API only sees new tables and functions after that).
+3. **Create the schema + catalogue**: `npm run db:migrate` then `npm run db:seed`. The runner asks the Data API to
+   reload its schema; if the app cannot see a new table or column, click **Data API → Refresh schema cache** in the
+   Neon console.
 4. **Create the test users + 30 days of demo activity**: `npm run seed`
 5. **Start**: `npm run dev` → <http://localhost:3000>
 6. **Check the security rules**: `npm run test:rls` (every role tries reads/writes it must not be allowed to do).
@@ -30,17 +31,20 @@ and no Docker: development uses the Neon branch `development`, the live site wil
 Without `.env.local` the app still starts and the login page shows these steps.
 `npm run test:db` needs no Neon at all: it checks the migrations, seed and RLS on an in-memory Postgres (PGlite).
 
-### Test users (password `Oily-demo-2026`)
+The running app needs only `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` and `NEON_DATA_API_URL` (all server-only,
+never `NEXT_PUBLIC_`); the `DATABASE_URL`s are for the scripts.
+
+### Test users (password `Amo-demo-2026`)
 
 | E-mail | Role | Lands on |
 | --- | --- | --- |
-| owner@oily.test | Owner (sees cost, margin, users) | `/admin` |
-| manager@oily.test | Manager | `/admin` |
-| sales@oily.test | Sales staff, Phnom Penh Refinery | `/staff` |
-| ops@oily.test | Plant / warehouse, Phnom Penh Refinery | `/staff` |
+| owner@amo.test | Owner (sees cost, margin, users) | `/admin` |
+| manager@amo.test | Manager | `/admin` |
+| sales@amo.test | Sales staff, Phnom Penh Refinery | `/staff` |
+| ops@amo.test | Plant / warehouse, Phnom Penh Refinery | `/staff` |
 
 The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 98,800 L produced, 10 orders
-(paid in full, one partial, one overdue by 12 days, one unpaid, one draft).
+(paid in full, one partial, one overdue by 12 days, one unpaid, one draft), and a demo exchange rate of ៛4,100 = $1.
 
 ### Scripts
 
@@ -52,7 +56,10 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run db:seed` | Migrations + `db/seed.sql` (the catalogue, once). Needs `ALLOW_SEED=1` |
 | `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity. Needs `ALLOW_SEED=1`; safe to re-run |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
-| `npm run test:db` | Offline: migrations + seed + 103 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:db` | Offline: migrations + seed + 116 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+
+A schema change is a new file in `db/migrations/` plus the matching change in `src/lib/database.types.ts` (kept by
+hand), then `npm run db:migrate` on `development`. Never edit a migration that has been applied.
 
 ---
 
@@ -64,10 +71,10 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | **1 Admin core** | Products (owner-only cost section), facilities, tanks (live levels, utilization, LOW badge), customers, movements (IN/OUT/TRANSFER/ADJUSTMENT), production batches (create, start, complete, cancel) |
 | **2 Sales & payments** | New order (bulk: product + tank + litres; packaged: units), confirm (stock out), payments (default full balance, partial allowed, void with reason), payments page with KPIs + chips, receivables, printable invoice/receipt, dashboard, CSV export (orders, payments, movements), owner-only gross profit |
 | **3 Staff portal** | Staff home (my facility's tanks, today's orders), new order, record payment, tanks, record movement; English/Khmer switch; error boundaries + request error logging; `test:rls` script |
-| 4 Later | Not built (customer portal is a placeholder), as the plan says |
+| **Since** | Moved from Supabase to Neon; owner's Users page on Neon Auth; every product sells in KHR and USD at the owner's exchange rate |
 
-Not done here (need your accounts): GitHub repo + push, Vercel project, Neon `production` branch, paid plans and
-backups, production env vars (`NEXT-STEPS-NEON.md` Part C).
+Next (deploy, go live, then improve): GitHub, a first deploy with demo data, simplifying the app for go-live, then the
+Neon `production` branch with real data. Not built yet: the customer portal (placeholder), online payments.
 
 ## How it works
 
@@ -81,6 +88,7 @@ backups, production env vars (`NEXT-STEPS-NEON.md` Part C).
   The browser never talks to Neon directly.
 - **Users**: a login lives in Neon Auth; access lives in `profiles`. The owner's Users page creates logins (Neon Auth
   admin API) and profiles (`admin_upsert_profile()`); deactivating also bans the login. Owners are Neon Auth admins.
+- **Company name**: `src/lib/brand.ts` (sidebar, login, browser tab, invoice). The logo is text until the real one exists.
 
 ## How the rules are enforced
 
@@ -96,16 +104,14 @@ backups, production env vars (`NEXT-STEPS-NEON.md` Part C).
 - **Every write is validated on the server** with Zod in Server Actions (`requireRole` → Zod → Data API → revalidate).
 - **Money**: ៛ without decimals, $ with 2; KHR and USD are never added together (every total is per currency).
 
-Where things are: `db/migrations/` (schema), `db/seed.sql` (catalogue), `scripts/` (migrate, seed, tests),
-`src/lib/actions/` (Server Actions), `src/lib/validation/` (Zod), `src/lib/database.types.ts` (kept by hand: update it
-with every migration), `src/app/admin`, `src/app/staff`, `src/messages/` (EN/KM).
-
 ## Decisions made where the plan was silent (please review)
 
 1. **`current_role()` is named `current_user_role()`.** `CURRENT_ROLE` is a reserved word in Postgres.
-2. **A product is sold in its own currency.** Fuels are priced in riel and lubricants in dollars, and an order holds one
-   currency, so a KHR order can only contain KHR-priced products. Selling one product in both currencies needs a second
-   price or an exchange-rate table (a schema change, so not done without asking).
+2. **One price per product, sold in both currencies.** A product keeps one price in its own currency (fuels in riel,
+   lubricants in dollars). The owner or manager records riel per dollar on the Products page (`exchange_rates`, rows
+   only added, never edited); each order stores the rate in force when it was created (`orders.khr_per_usd`), and the
+   database converts when it copies the price onto the order line (to riel: whole riel; to dollars: 6 decimals per
+   litre or unit). Without any rate, only products priced in the order's currency can be sold.
 3. **Packaged stock** lives in untanked IN/OUT movements per facility (the schema has no "bin" or sign column).
    Count corrections for packaged goods are recorded as IN or OUT with a reason; ADJUSTMENT/TRANSFER are tank-only.
 4. **Staff ops read all stock movements** (they still write only for their facility), otherwise tank levels would be wrong
@@ -122,8 +128,10 @@ with every migration), `src/app/admin`, `src/app/staff`, `src/messages/` (EN/KM)
 
 ## Before real use
 
-- Neon `production` branch: Auth + Data API set up like `development`, `npm run db:migrate` only (no seed), the site's
-  domain added to Neon Auth, the owner account created and made admin, **sign-up disabled**.
-- Different `NEON_AUTH_COOKIE_SECRET` per environment; secrets only in Vercel and `.env.local`.
+- Neon `production` branch: Auth + Data API set up like `development`, `npm run db:migrate` only (no seed, no test
+  users), the site's domain added under Auth → Domains, the first owner account created and made a Neon Auth admin,
+  **public sign-up disabled**.
+- Different `NEON_AUTH_COOKIE_SECRET` per environment; secrets only in the host's dashboard and `.env.local`.
 - Neon Launch plan (longer restore history) plus a scheduled backup; Vercel Pro (Hobby is non-commercial only).
-- The demo logins are listed on the login page in development only (or when `NEXT_PUBLIC_SHOW_DEMO_LOGINS=true`).
+- The demo logins are listed on the login page in development only (or when `NEXT_PUBLIC_SHOW_DEMO_LOGINS=true`;
+  don't set that on a site anyone can reach).

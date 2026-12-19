@@ -10,10 +10,10 @@ import { LoginForm } from "./login-form";
 export const metadata = { title: "Sign in" };
 
 const DEMO_USERS = [
-  { email: "owner@oily.test", role: "Owner → /admin" },
-  { email: "manager@oily.test", role: "Manager → /admin" },
-  { email: "sales@oily.test", role: "Sales staff (PP-REF) → /staff" },
-  { email: "ops@oily.test", role: "Plant / warehouse (PP-REF) → /staff" },
+  { email: "owner@amo.test", role: "Owner → /admin" },
+  { email: "manager@amo.test", role: "Manager → /admin" },
+  { email: "sales@amo.test", role: "Sales staff (PP-REF) → /staff" },
+  { email: "ops@amo.test", role: "Plant / warehouse (PP-REF) → /staff" },
 ];
 
 export default async function LoginPage(props: PageProps<"/login">) {
@@ -56,7 +56,7 @@ export default async function LoginPage(props: PageProps<"/login">) {
             ))}
           </ul>
           <p className="mt-2 text-muted-foreground">
-            Password: <span className="font-mono text-foreground">Oily-demo-2026</span>
+            Password: <span className="font-mono text-foreground">Amo-demo-2026</span>
           </p>
         </div>
       ) : null}

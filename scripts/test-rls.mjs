@@ -6,7 +6,7 @@
 // write here is expected to fail.
 import { dataApi, signInToDataApi } from "./lib/neon-session.mjs";
 
-const PASSWORD = process.env.SEED_PASSWORD ?? "Oily-demo-2026";
+const PASSWORD = process.env.SEED_PASSWORD ?? "Amo-demo-2026";
 const DATA_API_URL = process.env.NEON_DATA_API_URL;
 if (!DATA_API_URL || !process.env.NEON_AUTH_BASE_URL) {
   console.error("Set NEON_AUTH_BASE_URL and NEON_DATA_API_URL in .env.local");
@@ -43,10 +43,10 @@ const rawStatus = async (path, authorization) =>
   (await fetch(`${DATA_API_URL}/${path}`, { headers: authorization ? { authorization } : {} })).status;
 
 const anon = dataApi();
-const sales = await signedIn("sales@oily.test");
-const ops = await signedIn("ops@oily.test");
-const manager = await signedIn("manager@oily.test");
-const owner = await signedIn("owner@oily.test");
+const sales = await signedIn("sales@amo.test");
+const ops = await signedIn("ops@amo.test");
+const manager = await signedIn("manager@amo.test");
+const owner = await signedIn("owner@amo.test");
 
 await check("anon", "cannot read products", async () => refused(anon.from("products").select("id")));
 await check("anon", "cannot read orders", async () => refused(anon.from("orders").select("id")));

@@ -9,7 +9,7 @@ export function ErrorView({ error, retry }: { error: unknown; retry: () => void 
   const message = error instanceof Error ? error.message : String(error);
 
   useEffect(() => {
-    console.error("[oily] render error", { digest, message });
+    console.error("[amo] render error", { digest, message });
   }, [digest, message]);
 
   return (
