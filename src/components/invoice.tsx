@@ -1,6 +1,7 @@
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
+import { BRAND } from "@/lib/brand";
 import { formatDate, formatDateTime, formatMoney, formatQty, formatRate, formatUnitPrice, PAYMENT_METHOD_LABELS } from "@/lib/format";
 import { conversionRate, type OrderBundle } from "@/lib/orders";
 
@@ -26,9 +27,9 @@ export function Invoice({ bundle, backHref }: { bundle: OrderBundle; backHref: s
       <article className="rounded-2xl border bg-white p-10 print:rounded-none print:border-0 print:p-0">
         <header className="flex items-start justify-between gap-6 border-b pb-6">
           <div className="flex items-center gap-3">
-            <div className="grid size-12 place-items-center rounded-full bg-neutral-900 text-sm font-bold text-white">OI</div>
+            <div className="grid size-12 place-items-center rounded-full bg-neutral-900 text-sm font-bold text-white">{BRAND.short}</div>
             <div>
-              <p className="text-lg font-bold">OILY Co., Ltd.</p>
+              <p className="text-lg font-bold">{BRAND.legalName}</p>
               <p className="text-xs text-neutral-500">{order.facilityName ?? order.facilityCode}</p>
             </div>
           </div>
@@ -104,7 +105,7 @@ export function Invoice({ bundle, backHref }: { bundle: OrderBundle; backHref: s
 
         <footer className="mt-12 grid grid-cols-2 gap-10 text-xs text-neutral-500">
           <div className="border-t pt-2">Customer signature</div>
-          <div className="border-t pt-2 text-right">For OILY Co., Ltd.</div>
+          <div className="border-t pt-2 text-right">For {BRAND.legalName}</div>
         </footer>
       </article>
     </div>

@@ -1,10 +1,11 @@
 -- =====================================================================
--- OILY seed: catalogue data from the prototype screenshots.
+-- AMO seed: catalogue data from the prototype screenshots.
 --
 -- Users and everything they "did" (opening stock, batches, orders,
--- payments) are created by `npm run seed`, which uses the Admin API with
--- the secret key, because ledger rows need a real auth user as author.
--- Run order: migrations + this file  ->  npm run seed
+-- payments) are created by `npm run seed` (logins through Neon Auth, the
+-- history over the owner connection), because ledger rows need a real
+-- user as author.
+-- Run order: npm run db:seed (migrations + this file)  ->  npm run seed
 -- =====================================================================
 
 -- ----- Facilities ----------------------------------------------------

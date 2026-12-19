@@ -2,6 +2,7 @@
 
 import { authorize, type UserRole } from "@/lib/auth";
 import { getAdminApi } from "@/lib/auth/server";
+import { BRAND } from "@/lib/brand";
 import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { createClient } from "@/lib/db/server";
 import { formToObject } from "@/lib/validation/common";
@@ -26,7 +27,7 @@ async function syncLogin(userId: string, role: UserRole, active: boolean): Promi
   if (roleResult.error) return neonError(roleResult.error);
   const banResult = active
     ? await admin.unbanUser({ userId })
-    : await admin.banUser({ userId, banReason: "Deactivated in OILY" });
+    : await admin.banUser({ userId, banReason: `Deactivated in ${BRAND.short}` });
   if (banResult.error) return neonError(banResult.error);
   return null;
 }

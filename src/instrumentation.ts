@@ -10,7 +10,7 @@ export async function onRequestError(
   console.error(
     JSON.stringify({
       level: "error",
-      app: "oily",
+      app: "amo",
       at: new Date().toISOString(),
       method: request.method,
       path: request.path,

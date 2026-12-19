@@ -4,7 +4,7 @@ import createNextIntlPlugin from "next-intl/plugin";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 // Note: create-next-app also enabled `cacheComponents` / `partialPrefetching`.
-// They are off on purpose: every OILY screen is per-user (auth cookies + RLS)
+// They are off on purpose: every AMO screen is per-user (auth cookies + RLS)
 // and fully dynamic, so there is nothing to prerender yet.
 const nextConfig: NextConfig = {
   poweredByHeader: false,

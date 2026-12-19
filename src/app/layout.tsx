@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { BRAND } from "@/lib/brand";
 import "./globals.css";
 
 const ui = Work_Sans({ variable: "--font-ui", subsets: ["latin"] });
@@ -11,8 +12,8 @@ const khmer = Noto_Sans_Khmer({ variable: "--font-khmer", subsets: ["khmer"] });
 const mono = Geist_Mono({ variable: "--font-mono-ui", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "OILY Operations", template: "%s · OILY" },
-  description: "Bulk fuel and lubricant operations for OILY: tanks, orders, payments.",
+  title: { default: `${BRAND.short} Operations`, template: `%s · ${BRAND.short}` },
+  description: `Bulk fuel and lubricant operations for ${BRAND.name}: tanks, orders, payments.`,
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {

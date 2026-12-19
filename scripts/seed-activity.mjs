@@ -1,4 +1,4 @@
-// Demo activity for OILY: opening stock, production, transfers, sales and
+// Demo activity for AMO: opening stock, production, transfers, sales and
 // payments over the last 30 days. Every number goes through the ledger, so
 // the final tank levels equal the prototype screenshot (446,000 L in total)
 // because they are the SUM of these movements, not because they are stored.

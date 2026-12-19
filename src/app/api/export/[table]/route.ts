@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { authorize } from "@/lib/auth";
+import { BRAND } from "@/lib/brand";
 import { type CsvColumn, toCsv } from "@/lib/csv";
 import { khDate } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
@@ -108,7 +109,7 @@ export async function GET(_request: NextRequest, ctx: RouteContext<"/api/export/
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="oily-${table}-${khDate()}.csv"`,
+      "Content-Disposition": `attachment; filename="${BRAND.short.toLowerCase()}-${table}-${khDate()}.csv"`,
       "Cache-Control": "no-store",
     },
   });
