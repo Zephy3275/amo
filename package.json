@@ -6,19 +6,24 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "seed": "node --env-file=.env.local scripts/seed.mjs",
+    "test:rls": "node --env-file=.env.local scripts/test-rls.mjs",
+    "test:db": "node scripts/test-db.mjs",
+    "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
+    "db:seed": "node --env-file=.env.local scripts/migrate.mjs --seed"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.14",
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.120.0",
+    "@neon/auth": "^0.8.2",
+    "@neon/postgrest-js": "^0.3.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
     "next-intl": "^4.17.2",
-    "next-themes": "^0.4.6",
     "radix-ui": "^1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -30,13 +35,14 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
-    "supabase": "^3.6.0",
+    "pg": "^8.23.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }
