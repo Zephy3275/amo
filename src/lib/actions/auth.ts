@@ -28,10 +28,14 @@ export async function signIn(_prev: SignInState, formData: FormData): Promise<Si
 
   const { error } = await getAuth().signIn.email({ email: parsed.data.email, password: parsed.data.password });
   if (error) {
+    // A deactivated user is banned in Neon Auth. @neon/auth reports that as
+    // 403 with code "feature_not_supported" and the message "You have been
+    // banned from this application..." (the raw API says BANNED_USER), so
+    // check both; otherwise they would see "Wrong e-mail or password".
+    if (/banned/i.test(`${error.code ?? ""} ${error.message ?? ""}`)) return { error: "inactive", email };
     // 401 is a wrong password; log the rest (e.g. 403 "Invalid origin" when
     // this site's domain is missing from Neon Auth's allowed domains).
     if (error.status !== 401) console.error("[auth] sign-in failed:", error.status, error.code, error.message);
-    if (/BANNED/i.test(String(error.code ?? ""))) return { error: "inactive", email };
     return { error: error.status >= 500 ? "unavailable" : "invalid", email };
   }
 
