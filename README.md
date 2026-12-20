@@ -71,10 +71,26 @@ hand), then `npm run db:migrate` on `development`. Never edit a migration that h
 | **1 Admin core** | Products (owner-only cost section), facilities, tanks (live levels, utilization, LOW badge), customers, movements (IN/OUT/TRANSFER/ADJUSTMENT), production batches (create, start, complete, cancel) |
 | **2 Sales & payments** | New order (bulk: product + tank + litres; packaged: units), confirm (stock out), payments (default full balance, partial allowed, void with reason), payments page with KPIs + chips, receivables, printable invoice/receipt, dashboard, CSV export (orders, payments, movements), owner-only gross profit |
 | **3 Staff portal** | Staff home (my facility's tanks, today's orders), new order, record payment, tanks, record movement; English/Khmer switch; error boundaries + request error logging; `test:rls` script |
-| **Since** | Moved from Supabase to Neon; owner's Users page on Neon Auth; every product sells in KHR and USD at the owner's exchange rate |
+| **Since** | Moved from Supabase to Neon; owner's Users page on Neon Auth; every product sells in KHR and USD at the owner's exchange rate; renamed to AMO; test site on Vercel with demo data (see Hosting) |
 
-Next (deploy, go live, then improve): GitHub, a first deploy with demo data, simplifying the app for go-live, then the
+Next: simplifying the app for go-live (Tanks and Production hidden, a faster order screen, product photos), then the
 Neon `production` branch with real data. Not built yet: the customer portal (placeholder), online payments.
+
+## Hosting
+
+The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app>, deployed from `main` on every push
+(other branches get preview deployments). It uses the Neon `development` branch, so it shows the demo data.
+
+- `vercel.json` pins the functions to **Singapore (`sin1`)**, next to the Neon database. Without it Vercel uses
+  Washington, D.C., and every page waits on round trips across the Pacific.
+- Environment variables (Vercel → Settings → Environment Variables): `NEON_AUTH_BASE_URL`, `NEON_DATA_API_URL` and
+  `NEON_AUTH_COOKIE_SECRET` (its own secret, never the local one). A change takes effect after a redeploy.
+- Every address the app is opened at must be listed on its Neon branch under **Settings → Better Auth → Domains**
+  (full origin, no trailing slash). Otherwise Neon refuses the sign-in (403 `INVALID_ORIGIN`): the login form says
+  "Wrong e-mail or password" and the server log has the real reason. Preview deployment addresses are not listed, so
+  signing in works on the production address only. Never add `https://*.vercel.app` (it trusts every Vercel site).
+- Another host (Netlify, Cloudflare) needs the same three variables with its own secret, and its address listed on
+  Neon. The app uses nothing Vercel-only.
 
 ## How it works
 
@@ -129,8 +145,10 @@ Neon `production` branch with real data. Not built yet: the customer portal (pla
 ## Before real use
 
 - Neon `production` branch: Auth + Data API set up like `development`, `npm run db:migrate` only (no seed, no test
-  users), the site's domain added under Auth → Domains, the first owner account created and made a Neon Auth admin,
-  **public sign-up disabled**.
+  users), the site's address added under Settings → Better Auth → Domains, the first owner account created and made
+  a Neon Auth admin, **public sign-up disabled**.
+- Vercel's **Production** variables switched to the `production` branch (with a new cookie secret); Preview stays on
+  `development`.
 - Different `NEON_AUTH_COOKIE_SECRET` per environment; secrets only in the host's dashboard and `.env.local`.
 - Neon Launch plan (longer restore history) plus a scheduled backup; Vercel Pro (Hobby is non-commercial only).
 - The demo logins are listed on the login page in development only (or when `NEXT_PUBLIC_SHOW_DEMO_LOGINS=true`;
