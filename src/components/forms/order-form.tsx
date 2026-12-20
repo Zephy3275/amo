@@ -253,6 +253,7 @@ export function OrderForm({
                   type="button"
                   onClick={() => pick(p.id)}
                   aria-pressed={added}
+                  data-sku={p.sku}
                   disabled={!here && !added}
                   className={cn(
                     "relative flex items-start gap-3 rounded-xl border p-3 text-left transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent",

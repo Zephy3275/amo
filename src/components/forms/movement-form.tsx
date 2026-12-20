@@ -156,7 +156,7 @@ export function MovementForm({
         >
           <option value="">—</option>
           {sorted.map((p) => (
-            <option key={p.id} value={p.id}>
+            <option key={p.id} value={p.id} data-sku={p.sku}>
               {productName(p, locale)} ({p.unit === "L" ? "L" : tc("units").toLowerCase()})
             </option>
           ))}
