@@ -7,6 +7,7 @@ import { MovementTypeBadge, OrderStatusBadge, PaymentStatusBadge } from "@/compo
 import { TableCard, TD, TH } from "@/components/table-card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FEATURES } from "@/lib/features";
 import { formatDate, formatDateTime, formatMoney, formatQty, formatRate, formatUnitPrice } from "@/lib/format";
 import { conversionRate, type OrderBundle } from "@/lib/orders";
 import { cn } from "@/lib/utils";
@@ -91,7 +92,7 @@ export async function OrderDetail({
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className={TH}>{tc("product")}</TableHead>
-                <TableHead className={TH}>{t("tank")}</TableHead>
+                {FEATURES.tanks ? <TableHead className={TH}>{t("tank")}</TableHead> : null}
                 <TableHead className={cn(TH, "text-right")}>{tc("quantity")}</TableHead>
                 <TableHead className={cn(TH, "text-right")}>{t("unitPrice")}</TableHead>
                 <TableHead className={cn(TH, "text-right")}>{t("lineTotal")}</TableHead>
@@ -108,7 +109,9 @@ export async function OrderDetail({
                       </p>
                     ) : null}
                   </TableCell>
-                  <TableCell className={cn(TD, "font-mono text-[13px] text-muted-foreground")}>{i.tankCode ?? "—"}</TableCell>
+                  {FEATURES.tanks ? (
+                    <TableCell className={cn(TD, "font-mono text-[13px] text-muted-foreground")}>{i.tankCode ?? "—"}</TableCell>
+                  ) : null}
                   <TableCell className={cn(TD, "num text-right")}>{formatQty(i.qty, i.unit)}</TableCell>
                   <TableCell className={cn(TD, "num text-right")}>{formatUnitPrice(i.unitPrice, order.currency)}</TableCell>
                   <TableCell className={cn(TD, "num text-right font-medium")}>{formatMoney(i.lineTotal, order.currency)}</TableCell>
@@ -185,7 +188,9 @@ export async function OrderDetail({
               <div key={m.id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
                 <span className="flex items-center gap-3">
                   <MovementTypeBadge type={m.type as "IN" | "OUT"} />
-                  <span className="font-mono text-[13px]">{m.tank ?? "packaged stock"}</span>
+                  <span className="font-mono text-[13px]">
+                    {FEATURES.tanks ? (m.tank ?? "packaged stock") : (order.facilityCode ?? "")}
+                  </span>
                 </span>
                 <span className="num">{formatQty(m.qty, m.unit)}</span>
                 <span className="text-muted-foreground">{formatDateTime(m.createdAt)}</span>

@@ -4,6 +4,8 @@ import { id, optionalDate, optionalId, optionalText, positiveNumber } from "./co
 // One form for all four movement types. `tank_id` is the tank the movement
 // is about (destination for IN / gain, source for OUT / loss / TRANSFER);
 // `to_tank_id` is the TRANSFER destination. Packaged products use facility_id.
+// While tanks are hidden (FEATURES.tanks) bulk products send facility_id (and
+// to_facility_id for a TRANSFER) instead, and the server picks the tanks.
 export const movementSchema = z
   .object({
     type: z.enum(["IN", "OUT", "TRANSFER", "ADJUSTMENT"], { error: "Choose a movement type" }),
@@ -12,6 +14,7 @@ export const movementSchema = z
     tank_id: optionalId,
     to_tank_id: optionalId,
     facility_id: optionalId,
+    to_facility_id: optionalId,
     qty: positiveNumber("Quantity"),
     reason: optionalText(300),
   })
@@ -22,8 +25,14 @@ export const movementSchema = z
     if (v.type === "ADJUSTMENT" && (!v.reason || v.reason.length < 3)) {
       ctx.addIssue({ code: "custom", path: ["reason"], message: "Adjustments need a reason (e.g. dip reading)" });
     }
-    if (v.type === "TRANSFER" && (!v.tank_id || !v.to_tank_id)) {
-      ctx.addIssue({ code: "custom", path: ["to_tank_id"], message: "Choose both tanks" });
+    if (v.type === "TRANSFER") {
+      if (v.tank_id || v.to_tank_id) {
+        if (!v.tank_id || !v.to_tank_id) ctx.addIssue({ code: "custom", path: ["to_tank_id"], message: "Choose both tanks" });
+      } else if (!v.to_facility_id) {
+        ctx.addIssue({ code: "custom", path: ["to_facility_id"], message: "Choose where the fuel goes" });
+      } else if (v.to_facility_id === v.facility_id) {
+        ctx.addIssue({ code: "custom", path: ["to_facility_id"], message: "Choose a different facility" });
+      }
     }
   });
 

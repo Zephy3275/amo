@@ -4,11 +4,16 @@ import { z } from "zod";
 import { authorize } from "@/lib/auth";
 import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { createClient } from "@/lib/db/server";
+import { explainStockError, tankPicker } from "@/lib/tanks";
 import { formToObject } from "@/lib/validation/common";
 import { batchSchema, completeBatchSchema, movementSchema } from "@/lib/validation/stock";
 import { revalidateAll } from "./revalidate";
 
-/** IN / OUT / TRANSFER / ADJUSTMENT. Level checks happen in the database. */
+/**
+ * IN / OUT / TRANSFER / ADJUSTMENT. Level checks happen in the database.
+ * A bulk product sent with facilities instead of tanks (tanks hidden,
+ * FEATURES.tanks) gets the facility's tank for it (lib/tanks.ts).
+ */
 export async function recordMovement(formData: FormData): Promise<ActionResult> {
   const auth = await authorize("owner", "manager", "staff_ops");
   if (!auth.ok) return auth;
@@ -36,6 +41,25 @@ export async function recordMovement(formData: FormData): Promise<ActionResult> 
   }
 
   const db = await createClient();
+  const picker = tankPicker(db);
+  if (!from && !to && v.facility_id) {
+    const { data: product } = await db.from("products").select("id, name_en, unit").eq("id", v.product_id).maybeSingle();
+    if (product?.unit === "L") {
+      const pick = (facilityId: string, direction: "out" | "in") =>
+        picker.pick({ facilityId, productId: product.id, productName: product.name_en, direction });
+      const out = v.type === "OUT" || v.type === "TRANSFER" || (v.type === "ADJUSTMENT" && v.direction === "loss");
+      const first = await pick(v.facility_id, out ? "out" : "in");
+      if (!first.ok) return failure(first.error);
+      if (out) from = first.tankId;
+      else to = first.tankId;
+      if (v.type === "TRANSFER" && v.to_facility_id) {
+        const dest = await pick(v.to_facility_id, "in");
+        if (!dest.ok) return failure(dest.error);
+        to = dest.tankId;
+      }
+    }
+  }
+
   const { error } = await db.rpc("record_movement", {
     p_type: v.type,
     p_product_id: v.product_id,
@@ -46,7 +70,7 @@ export async function recordMovement(formData: FormData): Promise<ActionResult> 
     p_facility_id: from || to ? undefined : v.facility_id,
     p_reason: v.reason,
   });
-  if (error) return fromDbError(error);
+  if (error) return fromDbError({ ...error, message: explainStockError(error.message, await picker.seen()) });
 
   revalidateAll();
   return success("Movement recorded");

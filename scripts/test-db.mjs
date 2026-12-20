@@ -395,5 +395,37 @@ await asAnon(async () => {
   ok(!!(await fails(`select * from public.exchange_rates`)), "anonymous cannot read the exchange rate");
 });
 
+// ---------------------------------------------------------------- discounts (owner + manager only)
+console.log("\nDISCOUNTS");
+const discountOrderSql = (discount) =>
+  `select public.create_order(c.id, f.id, 'USD', jsonb_build_array(jsonb_build_object('product_id', p.id, 'qty', 2)), ${discount}) as id
+     from public.customers c, public.facilities f, public.products p
+    where c.name = 'Angkor Petro Station' and f.code = 'PP-REF' and p.sku = 'EO-5W30-1L'`;
+const discountOf = async (orderId) => Number((await db.query(`select discount from public.orders where id = $1`, [orderId])).rows[0].discount);
+let salesDraft;
+await as(users.sales, async () => {
+  const msg = await fails(discountOrderSql(1));
+  ok(/Only an owner or manager can give a discount/.test(msg || ""), "sales cannot give a discount on a new order", msg);
+  salesDraft = (await db.query(discountOrderSql(0))).rows[0].id;
+  ok(!!salesDraft, "sales still creates orders without a discount");
+  const upd = await fails(`update public.orders set discount = 1 where id = $1`, [salesDraft]);
+  ok(/Only an owner or manager can give a discount/.test(upd || ""), "sales cannot add a discount to a draft afterwards", upd);
+});
+await as(users.manager, async () => {
+  ok((await discountOf((await db.query(discountOrderSql(1))).rows[0].id)) === 1, "manager gives a discount on a new order");
+  await db.query(`update public.orders set discount = 2 where id = $1`, [salesDraft]);
+  ok((await discountOf(salesDraft)) === 2, "manager adds a discount to a sales draft");
+});
+await as(users.owner, async () => {
+  ok((await discountOf((await db.query(discountOrderSql(1.5))).rows[0].id)) === 1.5, "owner gives a discount on a new order");
+});
+await as(users.sales, async () => {
+  await db.query(`update public.orders set notes = 'call before delivery' where id = $1`, [salesDraft]);
+  const row = (await db.query(`select notes, discount::float d from public.orders where id = $1`, [salesDraft])).rows[0];
+  ok(row.notes === "call before delivery" && row.d === 2, "sales still edits other fields of a draft that has a discount", JSON.stringify(row));
+  await db.query(`update public.orders set discount = 0 where id = $1`, [salesDraft]);
+  ok((await discountOf(salesDraft)) === 0, "sales may remove a discount");
+});
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

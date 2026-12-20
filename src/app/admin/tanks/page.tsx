@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { TankDialog } from "@/components/forms/catalog-dialogs";
 import { FilterSelect, SearchInput } from "@/components/list-controls";
 import { UtilizationBar } from "@/components/meters";
@@ -7,6 +8,7 @@ import { TankStatusBadge } from "@/components/status-badges";
 import { EmptyState, FilterBar, TableCard, TD, TH } from "@/components/table-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
+import { FEATURES } from "@/lib/features";
 import { fetchTankLevels, param } from "@/lib/data";
 import { formatLitres, formatNumber, formatPercent } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
@@ -16,6 +18,7 @@ export const metadata = { title: "Tanks" };
 
 export default async function TanksPage(props: PageProps<"/admin/tanks">) {
   await requireRole("owner", "manager");
+  if (!FEATURES.tanks) notFound(); // hidden for go-live (lib/features.ts)
   const sp = await props.searchParams;
   const q = param(sp.q).toLowerCase();
   const facility = param(sp.facility);

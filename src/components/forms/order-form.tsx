@@ -1,23 +1,25 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { CheckIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { useTransition } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useState, useTransition } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import type { z } from "zod";
 import { Field } from "@/components/field";
+import { ProductThumb } from "@/components/product-thumb";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { createOrder } from "@/lib/actions/sales";
 import { type Currency, formatLitres, formatMoney, formatQty, formatRate, formatUnitPrice, priceIn } from "@/lib/format";
+import { availableAt, isFuel, productName } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { type OrderFormValues, orderFormSchema } from "@/lib/validation/sales";
-import type { CustomerOption, FacilityOption, ProductOption, TankOption } from "./types";
+import type { CustomerOption, FacilityOption, ProductOption, StockOption, TankOption } from "./types";
 
 type Output = z.output<typeof orderFormSchema>;
 
@@ -26,29 +28,45 @@ const toNumber = (v: string | undefined) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/**
+ * New order: tap products from the catalogue, type the quantity. Prices always
+ * come from the catalogue (the database copies them); nobody types a price.
+ * With tanks hidden (FEATURES.tanks) the server picks the tank for each
+ * litre line; with tanks shown, each litre line asks for one.
+ */
 export function OrderForm({
   customers,
   facilities,
   products,
   tanks,
+  stock,
   khrPerUsd = null,
   fixedFacilityId,
   detailBase,
+  showTanks,
+  canDiscount,
 }: {
   customers: CustomerOption[];
   facilities: FacilityOption[];
   products: ProductOption[];
   tanks: TankOption[];
+  /** Packaged stock per facility (litres come from the tanks). */
+  stock: StockOption[];
   /** Riel per dollar for new orders; without it only products priced in the order's currency can be sold. */
   khrPerUsd?: number | null;
   fixedFacilityId?: string | null;
   /** Where to go after saving, e.g. "/admin/orders" -> /admin/orders/<id> */
   detailBase: string;
+  showTanks: boolean;
+  /** Owner and manager only; the database refuses a discount from anyone else. */
+  canDiscount: boolean;
 }) {
   const t = useTranslations("order");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [query, setQuery] = useState("");
 
   const form = useForm<OrderFormValues, unknown, Output>({
     resolver: zodResolver(orderFormSchema),
@@ -58,7 +76,7 @@ export function OrderForm({
       currency: "KHR",
       discount: "",
       notes: "",
-      lines: [{ product_id: "", tank_id: "", qty: "" }],
+      lines: [],
     },
   });
   const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: "lines" });
@@ -71,24 +89,43 @@ export function OrderForm({
   const productById = new Map(products.map((p) => [p.id, p]));
   // Every product in the order's currency: its own price, or converted at the
   // current rate exactly as the database will when it saves the line.
-  const sellable = products.flatMap((p) => {
-    const price = priceIn(p.price, p.currency, currency, khrPerUsd);
-    return price === null ? [] : [{ ...p, orderPrice: price }];
-  });
+  // Fuels first (most of the business), then other litre products, then packaged.
+  const rank = (p: ProductOption) => (isFuel(p.category) ? 0 : p.unit === "L" ? 1 : 2);
+  const sellable = products
+    .flatMap((p) => {
+      const price = priceIn(p.price, p.currency, currency, khrPerUsd);
+      return price === null ? [] : [{ ...p, orderPrice: price }];
+    })
+    .sort((a, b) => rank(a) - rank(b) || a.nameEn.localeCompare(b.nameEn));
   const orderPrice = new Map(sellable.map((p) => [p.id, p.orderPrice]));
+  const available = (p: ProductOption) => availableAt(p, facilityId, tanks, stock);
+  // With tanks hidden, a litre product needs a tank for it at the facility (the server picks it).
+  const stocked = (p: ProductOption) =>
+    showTanks || p.unit !== "L" || !facilityId || tanks.some((tk) => tk.active && tk.facilityId === facilityId && tk.productId === p.id);
+
+  const needle = query.trim().toLowerCase();
+  const shown = (
+    needle ? sellable.filter((p) => [p.nameEn, p.nameKm ?? "", p.sku, p.category].some((s) => s.toLowerCase().includes(needle))) : sellable
+  ).sort((a, b) => Number(!stocked(a)) - Number(!stocked(b)));
+  const lineOf = new Map((lines ?? []).map((l, i) => [l?.product_id ?? "", i]));
 
   const subtotal = (lines ?? []).reduce((sum, l) => {
     const price = orderPrice.get(l?.product_id ?? "");
     return price !== undefined ? sum + Math.round(toNumber(l?.qty) * price * 100) / 100 : sum;
   }, 0);
-  const total = subtotal - toNumber(discount);
+  const total = subtotal - (canDiscount ? toNumber(discount) : 0);
+
+  function pick(productId: string) {
+    const existing = lineOf.get(productId);
+    if (existing !== undefined) form.setFocus(`lines.${existing}.qty`);
+    else append({ product_id: productId, tank_id: "", qty: "" }, { focusName: `lines.${fields.length}.qty` });
+  }
 
   function send(values: Output, confirm: boolean) {
-    // Bulk lines need a tank; packaged lines must not have one.
     let ok = true;
     values.lines.forEach((l, i) => {
       const p = productById.get(l.product_id);
-      if (p?.unit === "L" && !l.tank_id) {
+      if (showTanks && p?.unit === "L" && !l.tank_id) {
         form.setError(`lines.${i}.tank_id`, { message: t("chooseTank") });
         ok = false;
       }
@@ -104,12 +141,12 @@ export function OrderForm({
         customer_id: values.customer_id,
         facility_id: values.facility_id,
         currency: values.currency,
-        discount: values.discount,
+        discount: canDiscount ? values.discount : 0,
         notes: values.notes || undefined,
         confirm,
         lines: values.lines.map((l) => ({
           product_id: l.product_id,
-          tank_id: productById.get(l.product_id)?.unit === "L" ? l.tank_id : undefined,
+          tank_id: showTanks && productById.get(l.product_id)?.unit === "L" ? l.tank_id : undefined,
           qty: l.qty,
         })),
       });
@@ -121,6 +158,8 @@ export function OrderForm({
       router.push(`${detailBase}/${result.data?.id}`);
     });
   }
+
+  const perUnit = (p: ProductOption) => (p.unit === "L" ? t("perLitre") : t("perUnit"));
 
   return (
     <form className="grid gap-6" onSubmit={(e) => e.preventDefault()}>
@@ -167,7 +206,7 @@ export function OrderForm({
                   if (c === currency) return;
                   form.setValue("currency", c);
                   // With a rate every line stays sellable (it is re-priced); without one, start over.
-                  if (!khrPerUsd) replace([{ product_id: "", tank_id: "", qty: "" }]);
+                  if (!khrPerUsd) replace([]);
                 }}
                 className={cn(
                   "rounded-md text-sm font-semibold transition-colors",
@@ -182,95 +221,161 @@ export function OrderForm({
       </section>
 
       <section className="rounded-2xl border bg-card">
-        <div className="flex items-center justify-between border-b px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
+          <div>
+            <h2 className="font-semibold">{tc("product")}</h2>
+            <p className="text-xs text-muted-foreground">{facilityId ? t("pickHint") : t("chooseFacilityFirst")}</p>
+          </div>
+          <div className="relative w-full sm:w-72">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("searchProducts")}
+              aria-label={t("searchProducts")}
+              className="h-10 pl-9"
+            />
+          </div>
+        </div>
+        {shown.length === 0 ? (
+          <p className="px-6 py-8 text-center text-sm text-muted-foreground">{t("noMatch")}</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {shown.map((p) => {
+              const qty = available(p);
+              const added = lineOf.has(p.id);
+              const here = stocked(p);
+              const name = productName(p, locale);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => pick(p.id)}
+                  aria-pressed={added}
+                  data-sku={p.sku}
+                  disabled={!here && !added}
+                  className={cn(
+                    "relative flex items-start gap-3 rounded-xl border p-3 text-left transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent",
+                    added && "border-primary bg-muted/40",
+                  )}
+                >
+                  <ProductThumb category={p.category} className="size-12" />
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-2 text-sm font-semibold" lang={name === p.nameKm ? "km" : undefined}>
+                      {name}
+                    </span>
+                    <span className="num block text-sm">
+                      {formatUnitPrice(p.orderPrice, currency)} <span className="text-muted-foreground">{perUnit(p)}</span>
+                    </span>
+                    {!here ? (
+                      <span className="block text-xs text-muted-foreground">{t("notStockedHere")}</span>
+                    ) : qty !== null ? (
+                      <span className={cn("block text-xs", qty > 0 ? "text-muted-foreground" : "font-medium text-destructive")}>
+                        {qty > 0 ? t("inStock", { qty: formatQty(qty, p.unit) }) : t("outOfStock")}
+                      </span>
+                    ) : null}
+                  </span>
+                  {added ? (
+                    <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+                      <CheckIcon className="size-3" /> {t("added")}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border bg-card">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-6 py-4">
           <h2 className="font-semibold">{t("lines")}</h2>
           <p className="text-xs text-muted-foreground">{t("priceNote")}</p>
         </div>
-        <div className="divide-y">
-          {fields.map((field, i) => {
-            const line = lines?.[i];
-            const product = productById.get(line?.product_id ?? "");
-            const price = product ? orderPrice.get(product.id) : undefined;
-            const lineTanks = tanks.filter(
-              (tk) =>
-                tk.active &&
-                tk.facilityId === facilityId &&
-                (!product || tk.productId === null || tk.productId === product.id),
-            );
-            const tank = tanks.find((tk) => tk.id === line?.tank_id);
-            const qty = toNumber(line?.qty);
-            const over = tank !== undefined && qty > tank.volume;
-            const lineErr = errors.lines?.[i];
-            return (
-              <div key={field.id} className="grid gap-3 px-6 py-4 md:grid-cols-[2fr_2fr_1fr_1fr_auto] md:items-start">
-                <Field label={tc("product")} error={lineErr?.product_id?.message}>
-                  <NativeSelect
-                    {...form.register(`lines.${i}.product_id`, {
-                      onChange: () => form.setValue(`lines.${i}.tank_id`, ""),
-                    })}
-                    className="h-10"
-                  >
-                    <option value="">{t("chooseProduct")}</option>
-                    {sellable.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.nameEn} · {formatUnitPrice(p.orderPrice, currency)}/{p.unit === "L" ? "L" : "unit"}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </Field>
-                {product?.unit === "unit" ? (
-                  <div className="hidden md:block" />
-                ) : (
-                  <Field
-                    label={t("tank")}
-                    error={lineErr?.tank_id?.message ?? (over ? t("available", { qty: formatLitres(tank?.volume ?? 0) }) : undefined)}
-                    hint={tank ? t("available", { qty: formatLitres(tank.volume) }) : undefined}
-                  >
-                    <NativeSelect {...form.register(`lines.${i}.tank_id`)} className="h-10" disabled={!product || !facilityId}>
-                      <option value="">{facilityId ? t("chooseTank") : t("chooseFacility")}</option>
-                      {lineTanks.map((tk) => (
-                        <option key={tk.id} value={tk.id}>
-                          {tk.code} · {tk.name} ({formatLitres(tk.volume)})
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  </Field>
-                )}
-                <Field label={product?.unit === "unit" ? tc("units") : tc("litres")} error={lineErr?.qty?.message}>
-                  <Input {...form.register(`lines.${i}.qty`)} inputMode="decimal" placeholder="0" className="h-10" />
-                </Field>
-                <div className="grid gap-1.5">
-                  <span className="text-[13px] font-medium">{t("lineTotal")}</span>
-                  <div className="num flex h-10 items-center text-sm font-semibold">
-                    {price !== undefined ? formatMoney(Math.round(qty * price * 100) / 100, currency) : "—"}
-                  </div>
-                  {product && price !== undefined && qty > 0 ? (
-                    <span className="text-xs text-muted-foreground">
-                      {formatQty(qty, product.unit)} × {formatUnitPrice(price, currency)}
-                    </span>
-                  ) : null}
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="md:mt-6"
-                  onClick={() => remove(i)}
-                  disabled={fields.length === 1}
-                  aria-label={t("removeLine")}
+        {fields.length === 0 ? (
+          <p className="px-6 py-8 text-center text-sm text-muted-foreground">{t("pickHint")}</p>
+        ) : (
+          <div className="divide-y">
+            {fields.map((field, i) => {
+              const line = lines?.[i];
+              const product = productById.get(line?.product_id ?? "");
+              if (!product) return null;
+              const price = orderPrice.get(product.id);
+              const qty = toNumber(line?.qty);
+              const tank = showTanks ? tanks.find((tk) => tk.id === line?.tank_id) : undefined;
+              const inStock = showTanks && product.unit === "L" ? (tank?.volume ?? null) : available(product);
+              const over = inStock !== null && qty > inStock;
+              const lineTanks = tanks.filter(
+                (tk) => tk.active && tk.facilityId === facilityId && (tk.productId === null || tk.productId === product.id),
+              );
+              const lineErr = errors.lines?.[i];
+              const name = productName(product, locale);
+              return (
+                <div
+                  key={field.id}
+                  className={cn(
+                    "grid gap-3 px-6 py-4 md:items-start",
+                    showTanks && product.unit === "L" ? "md:grid-cols-[2fr_2fr_1fr_1fr_auto]" : "md:grid-cols-[3fr_1fr_1fr_auto]",
+                  )}
                 >
-                  <Trash2Icon />
-                </Button>
-              </div>
-            );
-          })}
-        </div>
-        <div className="border-t px-6 py-3">
-          <Button type="button" variant="ghost" onClick={() => append({ product_id: "", tank_id: "", qty: "" })}>
-            <PlusIcon /> {t("addLine")}
-          </Button>
-          {typeof errors.lines?.message === "string" ? <p className="text-xs text-destructive">{errors.lines.message}</p> : null}
-        </div>
+                  <div className="flex min-w-0 items-center gap-3 md:pt-6">
+                    <ProductThumb category={product.category} className="size-9" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold" lang={name === product.nameKm ? "km" : undefined}>
+                        {name}
+                      </p>
+                      <p className="num text-xs text-muted-foreground">
+                        {price !== undefined ? `${formatUnitPrice(price, currency)} ${perUnit(product)}` : "—"}
+                      </p>
+                    </div>
+                  </div>
+                  {showTanks && product.unit === "L" ? (
+                    <Field label={t("tank")} error={lineErr?.tank_id?.message}>
+                      <NativeSelect {...form.register(`lines.${i}.tank_id`)} className="h-10" disabled={!facilityId}>
+                        <option value="">{facilityId ? t("chooseTank") : t("chooseFacility")}</option>
+                        {lineTanks.map((tk) => (
+                          <option key={tk.id} value={tk.id}>
+                            {tk.code} · {tk.name} ({formatLitres(tk.volume)})
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  ) : null}
+                  <Field
+                    label={product.unit === "unit" ? tc("units") : tc("litres")}
+                    error={
+                      lineErr?.qty?.message ??
+                      (!stocked(product) ? t("notStockedHere") : over ? t("onlyInStock", { qty: formatQty(inStock, product.unit) }) : undefined)
+                    }
+                    hint={!over && inStock !== null ? t("inStock", { qty: formatQty(inStock, product.unit) }) : undefined}
+                  >
+                    <Input {...form.register(`lines.${i}.qty`)} inputMode="decimal" placeholder="0" className="h-10" />
+                  </Field>
+                  <div className="grid gap-1.5">
+                    <span className="text-[13px] font-medium">{t("lineTotal")}</span>
+                    <div className="num flex h-10 items-center text-sm font-semibold">
+                      {price !== undefined ? formatMoney(Math.round(qty * price * 100) / 100, currency) : "—"}
+                    </div>
+                    {price !== undefined && qty > 0 ? (
+                      <span className="text-xs text-muted-foreground">
+                        {formatQty(qty, product.unit)} × {formatUnitPrice(price, currency)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <Button type="button" variant="ghost" size="icon" className="md:mt-6" onClick={() => remove(i)} aria-label={t("removeLine")}>
+                    <Trash2Icon />
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {typeof errors.lines?.message === "string" ? (
+          <p className="border-t px-6 py-3 text-xs font-medium text-destructive" role="alert">
+            {errors.lines.message}
+          </p>
+        ) : null}
       </section>
 
       <section className="grid gap-6 md:grid-cols-[1fr_320px]">
@@ -284,13 +389,17 @@ export function OrderForm({
             <span className="text-muted-foreground">{tc("subtotal")}</span>
             <span className="num font-medium">{formatMoney(subtotal, currency)}</span>
           </div>
-          <div className="flex items-center justify-between gap-3 text-sm">
-            <label htmlFor="discount" className="text-muted-foreground">
-              {tc("discount")}
-            </label>
-            <Input id="discount" {...form.register("discount")} inputMode="decimal" placeholder="0" className="h-8 w-32 text-right" />
-          </div>
-          {errors.discount?.message ? <p className="text-xs text-destructive">{errors.discount.message}</p> : null}
+          {canDiscount ? (
+            <>
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <label htmlFor="discount" className="text-muted-foreground">
+                  {tc("discount")}
+                </label>
+                <Input id="discount" {...form.register("discount")} inputMode="decimal" placeholder="0" className="h-8 w-32 text-right" />
+              </div>
+              {errors.discount?.message ? <p className="text-xs text-destructive">{errors.discount.message}</p> : null}
+            </>
+          ) : null}
           <div className="flex justify-between border-t pt-3 text-base font-bold">
             <span>{tc("total")}</span>
             <span className="num">{formatMoney(total, currency)}</span>

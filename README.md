@@ -72,9 +72,9 @@ hand), then `npm run db:migrate` on `development`. Never edit a migration that h
 | **2 Sales & payments** | New order (bulk: product + tank + litres; packaged: units), confirm (stock out), payments (default full balance, partial allowed, void with reason), payments page with KPIs + chips, receivables, printable invoice/receipt, dashboard, CSV export (orders, payments, movements), owner-only gross profit |
 | **3 Staff portal** | Staff home (my facility's tanks, today's orders), new order, record payment, tanks, record movement; English/Khmer switch; error boundaries + request error logging; `test:rls` script |
 | **Since** | Moved from Supabase to Neon; owner's Users page on Neon Auth; every product sells in KHR and USD at the owner's exchange rate; renamed to AMO; test site on Vercel with demo data (see Hosting) |
+| **Simplified for go-live** | Tanks and Production hidden by a switch (`src/lib/features.ts`; tanks keep working behind the scenes); order screen with a product picker (search, placeholder pictures, stock per facility); discounts for owner and manager only |
 
-Next: simplifying the app for go-live (Tanks and Production hidden, a faster order screen, product photos), then the
-Neon `production` branch with real data. Not built yet: the customer portal (placeholder), online payments.
+Next: the Neon `production` branch with real data (product photos when the owner has them). Not built yet: the customer portal (placeholder), online payments.
 
 ## Hosting
 
@@ -117,6 +117,8 @@ The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app
   product, and orders/payments/movements can never be deleted (cancel, void or reverse instead). Every business table writes
   to `audit_log`. Objects added by later migrations get no client grants by default.
 - **Owner-only cost data.** `product_costs` is readable by the owner only; the manager's audit log excludes cost changes.
+- **Discounts: owner and manager only.** The trigger `orders_discount_rule` refuses a discount from anyone else (the
+  order screen hides the box from sales as well).
 - **Every write is validated on the server** with Zod in Server Actions (`requireRole` → Zod → Data API → revalidate).
 - **Money**: ៛ without decimals, $ with 2; KHR and USD are never added together (every total is per currency).
 
@@ -141,6 +143,11 @@ The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app
 9. Khmer translations are mine. Please have a native speaker review `src/messages/km.json`.
 10. **The demo history is written over the database owner connection**, not as the users through the Data API: the
     grants and triggers rightly refuse back-dated authors and dates from users.
+11. **Tanks behind the scenes** (while `FEATURES.tanks` is off): the order and movement forms send a product and a
+    facility, and the server picks the tank (`src/lib/tanks.ts`): only active tanks dedicated to that product, the
+    fullest for stock going out and the emptiest for stock coming in. A "General" tank (no product) is never picked.
+    A litre product with no tank at the chosen facility can't be picked on the order screen. The database is
+    unchanged (lines and movements still name a tank), so switching tanks back on needs no data migration.
 
 ## Before real use
 
@@ -149,6 +156,8 @@ The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app
   a Neon Auth admin, **public sign-up disabled**.
 - Vercel's **Production** variables switched to the `production` branch (with a new cookie secret); Preview stays on
   `development`.
+- One tank per bulk product at each facility that stocks it (the Tanks page is hidden: switch `FEATURES.tanks` on
+  for the set-up, or create them with a script).
 - Different `NEON_AUTH_COOKIE_SECRET` per environment; secrets only in the host's dashboard and `.env.local`.
 - Neon Launch plan (longer restore history) plus a scheduled backup; Vercel Pro (Hobby is non-commercial only).
 - The demo logins are listed on the login page in development only (or when `NEXT_PUBLIC_SHOW_DEMO_LOGINS=true`;

@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { OrderForm } from "@/components/forms/order-form";
 import { PageHeader } from "@/components/page-header";
 import { requireRole } from "@/lib/auth";
+import { FEATURES } from "@/lib/features";
 import { loadFormOptions } from "@/lib/options";
 import { createClient } from "@/lib/db/server";
 
@@ -21,9 +22,12 @@ export default async function StaffNewOrderPage() {
         facilities={opts.facilities.filter((f) => f.id === facilityId)}
         products={opts.products}
         tanks={opts.tanks.filter((tk) => tk.facilityId === facilityId)}
+        stock={opts.stock.filter((s) => s.facilityId === facilityId)}
         khrPerUsd={opts.khrPerUsd}
         fixedFacilityId={facilityId}
         detailBase="/staff/orders"
+        showTanks={FEATURES.tanks}
+        canDiscount={false}
       />
     </>
   );

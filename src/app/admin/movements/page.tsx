@@ -8,9 +8,11 @@ import { EmptyState, FilterBar, TableCard, TD, TH } from "@/components/table-car
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
+import { FEATURES } from "@/lib/features";
 import { param } from "@/lib/data";
 import { formatDateTime, formatQty } from "@/lib/format";
 import { loadFormOptions } from "@/lib/options";
+import { movementRoute } from "@/lib/stock";
 import { createClient } from "@/lib/db/server";
 import { cn } from "@/lib/utils";
 
@@ -29,7 +31,7 @@ export default async function MovementsPage(props: PageProps<"/admin/movements">
   let query = db
     .from("stock_movements")
     .select(
-      "id, type, qty, reason, created_at, from_tank_id, to_tank_id, product:products(name_en, unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code), to_tank:tanks!stock_movements_to_tank_id_fkey(code), facility:facilities(id, code), order:orders(id, code), batch:production_batches(code), author:profiles(full_name)",
+      "id, type, qty, reason, created_at, from_tank_id, to_tank_id, product:products(name_en, unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code, facility:facilities(code)), to_tank:tanks!stock_movements_to_tank_id_fkey(code, facility:facilities(code)), facility:facilities(id, code), order:orders(id, code), batch:production_batches(code), author:profiles(full_name)",
     )
     .order("created_at", { ascending: false })
     .limit(300);
@@ -59,7 +61,7 @@ export default async function MovementsPage(props: PageProps<"/admin/movements">
                 <DownloadIcon /> Export CSV
               </Link>
             </Button>
-            <MovementDialog products={opts.products} tanks={opts.tanks} facilities={opts.facilities} />
+            <MovementDialog products={opts.products} tanks={opts.tanks} stock={opts.stock} facilities={opts.facilities} showTanks={FEATURES.tanks} />
           </>
         }
       />
@@ -78,7 +80,7 @@ export default async function MovementsPage(props: PageProps<"/admin/movements">
                 <TableHead className={TH}>Date</TableHead>
                 <TableHead className={TH}>Type</TableHead>
                 <TableHead className={TH}>Product</TableHead>
-                <TableHead className={TH}>From → To</TableHead>
+                {FEATURES.tanks ? <TableHead className={TH}>From → To</TableHead> : null}
                 <TableHead className={TH}>Facility</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Qty</TableHead>
                 <TableHead className={TH}>Reason / reference</TableHead>
@@ -95,10 +97,12 @@ export default async function MovementsPage(props: PageProps<"/admin/movements">
                       <MovementTypeBadge type={m.type} />
                     </TableCell>
                     <TableCell className={TD}>{m.product?.name_en}</TableCell>
-                    <TableCell className={cn(TD, "font-mono text-[13px]")}>
-                      {m.from_tank?.code ?? "·"} → {m.to_tank?.code ?? "·"}
+                    {FEATURES.tanks ? (
+                      <TableCell className={cn(TD, "font-mono text-[13px]")}>{movementRoute(m, true)}</TableCell>
+                    ) : null}
+                    <TableCell className={cn(TD, "whitespace-nowrap text-muted-foreground")}>
+                      {FEATURES.tanks ? m.facility?.code : movementRoute(m, false)}
                     </TableCell>
-                    <TableCell className={cn(TD, "text-muted-foreground")}>{m.facility?.code}</TableCell>
                     <TableCell
                       className={cn(TD, "num text-right font-medium", sign === "+" && "text-emerald-700", sign === "−" && "text-red-600")}
                     >

@@ -82,11 +82,12 @@
     "ordersToday": "Orders today",
     "openBalance": "Unpaid balance",
     "openOrders": "{count, plural, =0 {No unpaid orders} one {# unpaid order} other {# unpaid orders}}",
-    "viewAll": "View all"
+    "viewAll": "View all",
+    "myStock": "Stock at my facility"
   },
   "order": {
     "newTitle": "New order",
-    "newSubtitle": "Pick the customer and currency, then add lines.",
+    "newSubtitle": "Pick the customer and currency, then tap the products.",
     "currency": "Currency",
     "lines": "Lines",
     "addLine": "Add line",
@@ -116,8 +117,19 @@
     "dueDate": "Due date",
     "receipt": "Invoice / receipt",
     "createdBy": "Created by",
-    "draftHint": "Draft: stock has not moved yet. Confirm to take the litres out of the tank.",
-    "exchangeRate": "Exchange rate"
+    "draftHint": "Draft: stock has not moved yet. Confirm to take the stock out.",
+    "exchangeRate": "Exchange rate",
+    "searchProducts": "Search products",
+    "pickHint": "Tap a product to add it to the order.",
+    "chooseFacilityFirst": "Choose the facility to see what is in stock there.",
+    "noMatch": "No products match your search.",
+    "inStock": "{qty} in stock",
+    "onlyInStock": "Only {qty} in stock",
+    "outOfStock": "Out of stock",
+    "added": "Added",
+    "perLitre": "/ L",
+    "perUnit": "/ unit",
+    "notStockedHere": "Not stocked here"
   },
   "payment": {
     "title": "Record payment",
@@ -140,7 +152,7 @@
   },
   "movement": {
     "title": "Record movement",
-    "subtitle": "Tank levels change only through movements.",
+    "subtitle": "Stock levels change only through movements.",
     "types": {
       "IN": "IN",
       "OUT": "OUT",
@@ -163,7 +175,16 @@
     "submit": "Record movement",
     "recorded": "Movement recorded",
     "recent": "Recent movements",
-    "packagedFacility": "Facility (packaged stock)"
+    "packagedFacility": "Facility (packaged stock)",
+    "helpStock": {
+      "IN": "Stock received at a facility (e.g. supplier delivery).",
+      "OUT": "Stock taken out outside an order.",
+      "TRANSFER": "Move fuel from one facility to another.",
+      "ADJUSTMENT": "Correct the stock to a dip or meter reading."
+    },
+    "fromFacility": "From facility",
+    "toFacility": "To facility",
+    "inStockHere": "{qty} in stock here"
   },
   "tanks": {
     "title": "Tanks",
