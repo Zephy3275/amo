@@ -1,4 +1,4 @@
-import { BoxIcon, Building2Icon, CylinderIcon, FlaskConicalIcon } from "lucide-react";
+import { BoxIcon, Building2Icon, CylinderIcon, FlaskConicalIcon, ShuffleIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { type VolumePoint, VolumeChart } from "@/components/charts/volume-chart";
 import { LevelBar } from "@/components/meters";
@@ -8,6 +8,7 @@ import { StatCard, StatValueLines } from "@/components/stat-card";
 import { BatchStatusBadge, MovementTypeBadge, Pill } from "@/components/status-badges";
 import { requireRole } from "@/lib/auth";
 import { fetchProductStock, fetchTankLevels, OPEN_STATUSES, toOrderBalance } from "@/lib/data";
+import { FEATURES } from "@/lib/features";
 import {
   type Currency,
   formatDayLabel,
@@ -24,6 +25,7 @@ import {
   priceIn,
 } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
+import { movementRoute, stockByProduct } from "@/lib/stock";
 
 export const metadata = { title: "Dashboard" };
 
@@ -40,7 +42,9 @@ export default async function DashboardPage() {
     db.from("stock_movements").select("type, qty, created_at, order_id, from_tank_id, to_tank_id").gte("created_at", weekStart),
     db
       .from("stock_movements")
-      .select("id, type, qty, created_at, reason, product:products(name_en, unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code), to_tank:tanks!stock_movements_to_tank_id_fkey(code)")
+      .select(
+        "id, type, qty, created_at, reason, product:products(name_en, unit), facility:facilities(code), from_tank:tanks!stock_movements_from_tank_id_fkey(code, facility:facilities(code)), to_tank:tanks!stock_movements_to_tank_id_fkey(code, facility:facilities(code))",
+      )
       .order("created_at", { ascending: false })
       .limit(7),
     db
@@ -77,14 +81,17 @@ export default async function DashboardPage() {
   const outstanding = sumByCurrency(openOrders, (o) => o.currency, (o) => o.balance);
   const overdueCount = openOrders.filter((o) => o.paymentStatus === "overdue").length;
 
-  const lowTanks = tanks.filter((t) => t.active && t.low);
+  // While tanks are hidden, levels are per product and facility (one tank each, normally).
+  const levels = stockByProduct(tanks);
+  const lowLevels = FEATURES.tanks ? tanks.filter((t) => t.active && t.low) : levels.filter((l) => l.low);
   const lowProducts = (productsRes.data ?? []).filter((p) => (stock.total.get(p.id) ?? 0) <= Number(p.low_stock_at));
-  const batches = batchesRes.data ?? [];
+  const batches = FEATURES.production ? (batchesRes.data ?? []) : [];
   const activeTanks = tanks.filter((t) => t.active);
   const totalVolume = activeTanks.reduce((s, t) => s + t.volume, 0);
   const totalCapacity = activeTanks.reduce((s, t) => s + t.capacity, 0);
 
   const profit = isOwner ? await ownerGrossProfit(db, weekStart) : null;
+  const sideColumn = FEATURES.production || profit !== null;
 
   return (
     <>
@@ -105,10 +112,10 @@ export default async function DashboardPage() {
           caption={openOrders.length ? `${moneyLines(outstanding).join(" + ")} · ${overdueCount} overdue` : "everything is paid"}
         />
         <StatCard
-          tone={lowTanks.length + lowProducts.length ? "red" : "green"}
+          tone={lowLevels.length + lowProducts.length ? "red" : "green"}
           label="Low Stock Alerts"
-          value={lowTanks.length + lowProducts.length}
-          caption={`${lowTanks.length} tanks · ${lowProducts.length} products at or below their threshold`}
+          value={lowLevels.length + lowProducts.length}
+          caption={`${plural(lowLevels.length, FEATURES.tanks ? "tank" : "stock level")} · ${plural(lowProducts.length, "product")} at or below their threshold`}
         />
       </div>
 
@@ -116,7 +123,9 @@ export default async function DashboardPage() {
         <section className="rounded-2xl border bg-card p-6">
           <div className="mb-2">
             <h2 className="font-semibold">Volume · 7 Days</h2>
-            <p className="text-sm text-muted-foreground">Litres sold (orders) and received (deliveries and production), by day</p>
+            <p className="text-sm text-muted-foreground">
+              Litres sold (orders) and received ({FEATURES.production ? "deliveries and production" : "deliveries"}), by day
+            </p>
           </div>
           <VolumeChart data={days} />
         </section>
@@ -132,7 +141,7 @@ export default async function DashboardPage() {
                     {m.product?.name_en} · {formatQty(Number(m.qty), m.product?.unit)}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {m.from_tank?.code ?? "·"} → {m.to_tank?.code ?? "·"} · {formatRelative(m.created_at)}
+                    {movementRoute(m, FEATURES.tanks)} · {formatRelative(m.created_at)}
                   </p>
                 </div>
               </li>
@@ -154,16 +163,30 @@ export default async function DashboardPage() {
         </section>
       </div>
 
-      <div className="mb-6 grid gap-6 xl:grid-cols-[1fr_380px]">
+      <div className={`mb-6 grid gap-6 ${sideColumn ? "xl:grid-cols-[1fr_380px]" : ""}`}>
         <section className="rounded-2xl border bg-card p-6">
           <div className="mb-4 flex items-baseline justify-between gap-3">
-            <h2 className="font-semibold">Tank Levels</h2>
+            <h2 className="font-semibold">{FEATURES.tanks ? "Tank Levels" : "Stock Levels"}</h2>
             <span className="text-sm text-muted-foreground">
               {formatLitres(totalVolume)} of {formatLitres(totalCapacity)} · {formatPercent(totalCapacity ? totalVolume / totalCapacity : 0)}
             </span>
           </div>
           <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
-            {activeTanks.map((t) => (
+            {FEATURES.tanks ? null : levels.map((l) => (
+              <div key={l.key}>
+                <div className="mb-1.5 flex items-baseline justify-between gap-2 text-sm">
+                  <span className="min-w-0">
+                    <span className="font-mono text-[13px] text-muted-foreground">{l.facilityCode}</span> {l.productName ?? "General"}
+                  </span>
+                  <span className="num shrink-0 font-medium">
+                    {formatNumber(l.volume)} <span className="text-muted-foreground">/ {formatNumber(l.capacity)} L</span>
+                  </span>
+                </div>
+                <LevelBar fraction={l.utilization} low={l.low} />
+                {l.low ? <p className="mt-1 text-[11px] font-semibold text-amber-700">LOW</p> : null}
+              </div>
+            ))}
+            {FEATURES.tanks && activeTanks.map((t) => (
               <div key={t.id}>
                 <div className="mb-1.5 flex items-baseline justify-between gap-2 text-sm">
                   <span className="truncate">
@@ -180,7 +203,9 @@ export default async function DashboardPage() {
           </div>
         </section>
 
+        {sideColumn ? (
         <div className="space-y-6">
+          {FEATURES.production ? (
           <section className="rounded-2xl border bg-card p-6">
             <h2 className="mb-3 font-semibold">Production</h2>
             {batches.length === 0 ? (
@@ -201,6 +226,7 @@ export default async function DashboardPage() {
               </ul>
             )}
           </section>
+          ) : null}
 
           {profit ? (
             <section className="rounded-2xl border border-amber-200 bg-amber-50/40 p-6">
@@ -228,14 +254,19 @@ export default async function DashboardPage() {
             </section>
           ) : null}
         </div>
+        ) : null}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { href: "/admin/products", label: "Products", Icon: BoxIcon },
           { href: "/admin/facilities", label: "Facilities", Icon: Building2Icon },
-          { href: "/admin/tanks", label: "Tanks", Icon: CylinderIcon },
-          { href: "/admin/production", label: "Production", Icon: FlaskConicalIcon },
+          FEATURES.tanks
+            ? { href: "/admin/tanks", label: "Tanks", Icon: CylinderIcon }
+            : { href: "/admin/movements", label: "Movements", Icon: ShuffleIcon },
+          FEATURES.production
+            ? { href: "/admin/production", label: "Production", Icon: FlaskConicalIcon }
+            : { href: "/admin/customers", label: "Customers", Icon: UsersIcon },
         ].map(({ href, label, Icon }) => (
           <Link key={href} href={href} className="flex items-center gap-3 rounded-2xl border bg-card px-6 py-5 text-[17px] font-semibold transition-colors hover:bg-muted/50">
             <Icon className="size-5 text-muted-foreground" />
@@ -246,6 +277,8 @@ export default async function DashboardPage() {
     </>
   );
 }
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** Owner only: revenue minus cost for confirmed lines in the period (same currency only). */
 async function ownerGrossProfit(db: Awaited<ReturnType<typeof createClient>>, since: string) {

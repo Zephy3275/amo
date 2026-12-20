@@ -1,21 +1,25 @@
 import { BanknoteIcon, ClipboardPlusIcon, CylinderIcon, ShuffleIcon } from "lucide-react";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { moneyLines, sumByCurrency } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { StatCard, StatValueLines } from "@/components/stat-card";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges";
+import { StockCards } from "@/components/stock-cards";
 import { TankCards } from "@/components/tank-cards";
 import { requireRole } from "@/lib/auth";
 import { fetchTankLevels, OPEN_STATUSES, toOrderBalance } from "@/lib/data";
+import { FEATURES } from "@/lib/features";
 import { formatLitres, formatLongDate, formatMoney, formatQty, formatTime, khDayStartISO } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
+import { stockByProduct } from "@/lib/stock";
 
 export const metadata = { title: "Home" };
 
 export default async function StaffHome() {
   const user = await requireRole("staff_sales", "staff_ops");
   const t = await getTranslations();
+  const locale = await getLocale();
   const sales = user.profile.role === "staff_sales";
   const facilityId = user.profile.facility_id;
   const db = await createClient();
@@ -40,16 +44,14 @@ export default async function StaffHome() {
     paid: t("status.paid"),
     overdue: t("status.overdue"),
   };
+  const tanksLink = FEATURES.tanks ? [{ href: "/staff/tanks", label: t("nav.tanks"), Icon: CylinderIcon, primary: false }] : [];
   const actions = sales
     ? [
         { href: "/staff/orders/new", label: t("nav.newOrder"), Icon: ClipboardPlusIcon, primary: true },
-        { href: "/staff/payments/new", label: t("nav.recordPayment"), Icon: BanknoteIcon },
-        { href: "/staff/tanks", label: t("nav.tanks"), Icon: CylinderIcon },
+        { href: "/staff/payments/new", label: t("nav.recordPayment"), Icon: BanknoteIcon, primary: false },
+        ...tanksLink,
       ]
-    : [
-        { href: "/staff/movements/new", label: t("nav.recordMovement"), Icon: ShuffleIcon, primary: true },
-        { href: "/staff/tanks", label: t("nav.tanks"), Icon: CylinderIcon },
-      ];
+    : [{ href: "/staff/movements/new", label: t("nav.recordMovement"), Icon: ShuffleIcon, primary: true }, ...tanksLink];
 
   return (
     <>
@@ -87,18 +89,26 @@ export default async function StaffHome() {
         ) : null}
       </div>
 
-      <h2 className="mb-3 text-lg font-semibold">{t("staff.myTanks")}</h2>
+      <h2 className="mb-3 text-lg font-semibold">{FEATURES.tanks ? t("staff.myTanks") : t("staff.myStock")}</h2>
       <div className="mb-8">
-        <TankCards
-          tanks={tanks}
-          labels={{
-            low: t("status.low"),
-            active: t("status.active"),
-            inactive: t("status.inactive"),
-            general: t("tanks.general"),
-            free: (qty) => t("tanks.free", { qty }),
-          }}
-        />
+        {FEATURES.tanks ? (
+          <TankCards
+            tanks={tanks}
+            labels={{
+              low: t("status.low"),
+              active: t("status.active"),
+              inactive: t("status.inactive"),
+              general: t("tanks.general"),
+              free: (qty) => t("tanks.free", { qty }),
+            }}
+          />
+        ) : (
+          <StockCards
+            levels={stockByProduct(tanks)}
+            locale={locale}
+            labels={{ low: t("status.low"), general: t("tanks.general"), free: (qty) => t("tanks.free", { qty }) }}
+          />
+        )}
       </div>
 
       <h2 className="mb-3 text-lg font-semibold">{t("staff.todaysOrders")}</h2>

@@ -3,32 +3,55 @@
 import { z } from "zod";
 import { authorize } from "@/lib/auth";
 import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
+import { fetchTankLevels } from "@/lib/data";
 import { createClient } from "@/lib/db/server";
+import { explainStockError, tankPicker } from "@/lib/tanks";
 import { formToObject } from "@/lib/validation/common";
 import { type OrderInput, orderSchema, paymentSchema, reasonSchema } from "@/lib/validation/sales";
 import { revalidateAll } from "./revalidate";
 
 const uuid = z.uuid();
 
-/** Create an order with its lines in one transaction; optionally confirm it. */
+/**
+ * Create an order with its lines in one transaction; optionally confirm it.
+ * A litre line sent without a tank (tanks hidden, FEATURES.tanks) gets the
+ * facility's tank for that product (lib/tanks.ts).
+ */
 export async function createOrder(input: OrderInput): Promise<ActionResult<{ id: string; code: string }>> {
   const auth = await authorize("owner", "manager", "staff_sales");
   if (!auth.ok) return auth;
   const parsed = orderSchema.safeParse(input);
   if (!parsed.success) return fromZodError(parsed.error);
   const v = parsed.data;
+  // The database refuses this too (orders_discount_rule); say it plainly first.
+  const role = auth.user.profile.role;
+  if (v.discount > 0 && role !== "owner" && role !== "manager") return failure("Only an owner or manager can give a discount");
 
   const db = await createClient();
+  const picker = tankPicker(db);
+  const lines = [...v.lines];
+  const untanked = [...new Set(lines.filter((l) => !l.tank_id).map((l) => l.product_id))];
+  if (untanked.length) {
+    const { data: products } = await db.from("products").select("id, name_en, unit").in("id", untanked);
+    for (const [i, l] of lines.entries()) {
+      const product = products?.find((p) => p.id === l.product_id);
+      if (l.tank_id || product?.unit !== "L") continue; // packaged, or the database explains
+      const pick = await picker.pick({ facilityId: v.facility_id, productId: product.id, productName: product.name_en, direction: "out" });
+      if (!pick.ok) return failure(pick.error);
+      lines[i] = { ...l, tank_id: pick.tankId };
+    }
+  }
+
   const { data: orderId, error } = await db.rpc("create_order", {
     p_customer_id: v.customer_id,
     p_facility_id: v.facility_id,
     p_currency: v.currency,
-    p_items: v.lines.map((l) => ({ product_id: l.product_id, tank_id: l.tank_id ?? null, qty: l.qty })),
+    p_items: lines.map((l) => ({ product_id: l.product_id, tank_id: l.tank_id ?? null, qty: l.qty })),
     p_discount: v.discount,
     p_notes: v.notes,
     p_confirm: v.confirm,
   });
-  if (error) return fromDbError(error);
+  if (error) return fromDbError({ ...error, message: explainStockError(error.message, await picker.seen()) });
 
   const { data: order } = await db.from("orders").select("code").eq("id", orderId).maybeSingle();
   const code = order?.code ?? "";
@@ -42,9 +65,12 @@ export async function confirmOrder(id: string): Promise<ActionResult> {
   if (!uuid.safeParse(id).success) return failure("Invalid order");
   const db = await createClient();
   const { error } = await db.rpc("confirm_order", { p_order_id: id });
-  if (error) return fromDbError(error);
+  if (error) {
+    const tanks = error.message.includes(" tank ") ? await fetchTankLevels(db).catch(() => []) : [];
+    return fromDbError({ ...error, message: explainStockError(error.message, tanks) });
+  }
   revalidateAll();
-  return success("Order confirmed. Stock has left the tank.");
+  return success("Order confirmed. The stock has been taken out.");
 }
 
 export async function markDelivered(id: string): Promise<ActionResult> {

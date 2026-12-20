@@ -2,6 +2,7 @@ import { AppShell } from "@/components/app-shell";
 import type { NavItem } from "@/components/nav-links";
 import { UserFooter } from "@/components/user-footer";
 import { requireRole, ROLE_LABELS } from "@/lib/auth";
+import { FEATURES } from "@/lib/features";
 
 // Owner + manager only. Each page still relies on RLS for the data itself.
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
@@ -14,8 +15,8 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     { href: "/admin/customers", label: "Customers" },
     { href: "/admin/products", label: "Products" },
     { href: "/admin/facilities", label: "Facilities" },
-    { href: "/admin/tanks", label: "Tanks" },
-    { href: "/admin/production", label: "Production" },
+    ...(FEATURES.tanks ? [{ href: "/admin/tanks", label: "Tanks" }] : []),
+    ...(FEATURES.production ? [{ href: "/admin/production", label: "Production" }] : []),
     { href: "/admin/movements", label: "Movements" },
     ...(user.profile.role === "owner" ? [{ href: "/admin/users", label: "Users" }] : []),
   ];

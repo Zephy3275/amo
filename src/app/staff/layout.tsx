@@ -4,6 +4,7 @@ import { LocaleSwitcher } from "@/components/locale-switcher";
 import type { NavItem } from "@/components/nav-links";
 import { UserFooter } from "@/components/user-footer";
 import { requireRole } from "@/lib/auth";
+import { FEATURES } from "@/lib/features";
 
 // Sales staff and plant/warehouse operators. Screens are translated (EN/KM)
 // and scoped to the user's own facility; RLS enforces the same scope.
@@ -19,7 +20,7 @@ export default async function StaffLayout({ children }: LayoutProps<"/staff">) {
           { href: "/staff/payments/new", label: t("nav.recordPayment") },
         ]
       : [{ href: "/staff/movements/new", label: t("nav.recordMovement") }]),
-    { href: "/staff/tanks", label: t("nav.tanks") },
+    ...(FEATURES.tanks ? [{ href: "/staff/tanks", label: t("nav.tanks") }] : []),
   ];
 
   return (

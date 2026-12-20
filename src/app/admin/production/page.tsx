@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { BatchActions, BatchDialog } from "@/components/forms/batch-forms";
 import { MovementDialog } from "@/components/forms/movement-form";
 import { FilterSelect, SearchInput } from "@/components/list-controls";
@@ -7,6 +8,7 @@ import { BatchStatusBadge } from "@/components/status-badges";
 import { EmptyState, FilterBar, TableCard, TD, TH } from "@/components/table-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
+import { FEATURES } from "@/lib/features";
 import { param } from "@/lib/data";
 import { formatDate, formatLitres, formatNumber, khDayStartISO } from "@/lib/format";
 import { loadFormOptions } from "@/lib/options";
@@ -24,6 +26,7 @@ const STATUS_OPTIONS = [
 
 export default async function ProductionPage(props: PageProps<"/admin/production">) {
   await requireRole("owner", "manager");
+  if (!FEATURES.production) notFound(); // hidden for go-live (lib/features.ts)
   const sp = await props.searchParams;
   const q = param(sp.q).toLowerCase();
   const status = param(sp.status);
@@ -65,7 +68,7 @@ export default async function ProductionPage(props: PageProps<"/admin/production
         subtitle="Track batches. Completing a batch adds its output to the tank as an IN movement."
         actions={
           <>
-            <MovementDialog products={opts.products} tanks={opts.tanks} facilities={opts.facilities} />
+            <MovementDialog products={opts.products} tanks={opts.tanks} stock={opts.stock} facilities={opts.facilities} showTanks={FEATURES.tanks} />
             <BatchDialog facilities={opts.facilities} products={opts.products} tanks={opts.tanks} />
           </>
         }
