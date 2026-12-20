@@ -98,6 +98,20 @@ await check("sales", "cannot set the exchange rate", async () =>
 await check("sales", "cannot call admin_upsert_profile", async () =>
   Boolean((await sales.db.rpc("admin_upsert_profile", { p_user_id: sales.user.id, p_full_name: "x", p_role: "owner" })).error),
 );
+await check("sales", "cannot give a discount (owner and manager only)", async () => {
+  // A valid order for the sales user's own facility, refused only for its discount (nothing is created).
+  const [c] = await rows(sales.db.from("customers").select("id").eq("active", true).limit(1));
+  const [f] = await rows(sales.db.from("facilities").select("id").eq("code", "PP-REF"));
+  const [p] = await rows(sales.db.from("products").select("id, currency").eq("unit", "unit").eq("active", true).limit(1));
+  const { error } = await sales.db.rpc("create_order", {
+    p_customer_id: c.id,
+    p_facility_id: f.id,
+    p_currency: p.currency,
+    p_items: [{ product_id: p.id, qty: 1 }],
+    p_discount: 1,
+  });
+  return /Only an owner or manager can give a discount/.test(error?.message ?? "");
+});
 
 await check("ops", "cannot read customers", async () => (await rows(ops.db.from("customers").select("id"))).length === 0);
 await check("ops", "cannot read payments", async () => (await rows(ops.db.from("payments").select("id"))).length === 0);
