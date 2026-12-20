@@ -14,6 +14,8 @@ const mono = Geist_Mono({ variable: "--font-mono-ui", subsets: ["latin"] });
 export const metadata: Metadata = {
   title: { default: `${BRAND.short} Operations`, template: `%s · ${BRAND.short}` },
   description: `Bulk fuel and lubricant operations for ${BRAND.name}: tanks, orders, payments.`,
+  // An internal back office: keep every page (even the login) out of search engines.
+  robots: { index: false, follow: false },
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
