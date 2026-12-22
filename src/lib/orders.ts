@@ -1,6 +1,7 @@
 import type { DB } from "@/lib/db/server";
 import type { Database } from "@/lib/database.types";
 import { type OrderBalance, toOrderBalance } from "@/lib/data";
+import { FEATURES } from "@/lib/features";
 
 export type OrderItem = {
   id: string;
@@ -58,13 +59,16 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
       .select("id, amount, currency, method, reference, paid_at, voided_at, void_reason, receiver:profiles(full_name)")
       .eq("order_id", id)
       .order("paid_at"),
-    db
-      .from("stock_movements")
-      .select(
-        "id, type, qty, created_at, product:products(unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code), to_tank:tanks!stock_movements_to_tank_id_fkey(code)",
-      )
-      .eq("order_id", id)
-      .order("created_at"),
+    // Stock movements are shown only with stock (FEATURES.stock).
+    FEATURES.stock
+      ? db
+          .from("stock_movements")
+          .select(
+            "id, type, qty, created_at, product:products(unit), from_tank:tanks!stock_movements_from_tank_id_fkey(code), to_tank:tanks!stock_movements_to_tank_id_fkey(code)",
+          )
+          .eq("order_id", id)
+          .order("created_at")
+      : Promise.resolve({ data: [] as never[] }),
     order.createdBy ? db.from("profiles").select("full_name").eq("id", order.createdBy).maybeSingle() : Promise.resolve({ data: null }),
   ]);
 

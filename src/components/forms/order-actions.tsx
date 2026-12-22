@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cancelOrder, confirmOrder, markDelivered } from "@/lib/actions/sales";
 import type { Enums } from "@/lib/database.types";
+import { FEATURES } from "@/lib/features";
 import { FormDialog } from "./form-dialog";
 import { useActionRunner } from "./use-server-action";
 
@@ -42,7 +43,9 @@ export function OrderActions({
           title={`${t("cancelOrder")} ${code}`}
           description={
             status === "confirmed"
-              ? "The litres go back into their tanks with reversing movements. Void any payments first. The order is kept, marked cancelled."
+              ? FEATURES.stock
+                ? "The stock goes back with reversing movements. Void any payments first. The order is kept, marked cancelled."
+                : "Void any payments first. The order is kept, marked cancelled."
               : "The draft is kept in the history, marked cancelled."
           }
           triggerLabel={<><XIcon /> {t("cancelOrder")}</>}

@@ -2,6 +2,7 @@ import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { BRAND } from "@/lib/brand";
+import { FEATURES } from "@/lib/features";
 import { formatDate, formatDateTime, formatMoney, formatQty, formatRate, formatUnitPrice, PAYMENT_METHOD_LABELS } from "@/lib/format";
 import { conversionRate, type OrderBundle } from "@/lib/orders";
 
@@ -30,7 +31,7 @@ export function Invoice({ bundle, backHref }: { bundle: OrderBundle; backHref: s
             <div className="grid size-12 place-items-center rounded-full bg-neutral-900 text-sm font-bold text-white">{BRAND.short}</div>
             <div>
               <p className="text-lg font-bold">{BRAND.legalName}</p>
-              <p className="text-xs text-neutral-500">{order.facilityName ?? order.facilityCode}</p>
+              {FEATURES.stock ? <p className="text-xs text-neutral-500">{order.facilityName ?? order.facilityCode}</p> : null}
             </div>
           </div>
           <div className="text-right">

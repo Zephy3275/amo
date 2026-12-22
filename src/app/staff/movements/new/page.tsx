@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { MovementForm } from "@/components/forms/movement-form";
 import { PageHeader } from "@/components/page-header";
@@ -13,6 +14,7 @@ export const metadata = { title: "Record movement" };
 
 export default async function StaffMovementPage() {
   const user = await requireRole("staff_ops");
+  if (!FEATURES.stock) notFound(); // hidden while stock is not tracked (lib/features.ts)
   const t = await getTranslations("movement");
   const db = await createClient();
   const facilityId = user.profile.facility_id;

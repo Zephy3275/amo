@@ -1,5 +1,6 @@
 import { DownloadIcon } from "lucide-react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { MovementDialog } from "@/components/forms/movement-form";
 import { FilterSelect, SearchInput } from "@/components/list-controls";
 import { PageHeader } from "@/components/page-header";
@@ -22,6 +23,7 @@ const TYPES = ["IN", "OUT", "TRANSFER", "ADJUSTMENT"] as const;
 
 export default async function MovementsPage(props: PageProps<"/admin/movements">) {
   await requireRole("owner", "manager");
+  if (!FEATURES.stock) notFound(); // hidden while stock is not tracked (lib/features.ts)
   const sp = await props.searchParams;
   const q = param(sp.q).toLowerCase();
   const type = param(sp.type);

@@ -12,7 +12,7 @@ export default async function StaffNewOrderPage() {
   const user = await requireRole("staff_sales");
   const t = await getTranslations("order");
   const db = await createClient();
-  const opts = await loadFormOptions(db, { withCustomers: true });
+  const opts = await loadFormOptions(db, { withCustomers: true, withStock: FEATURES.stock });
   const facilityId = user.profile.facility_id;
   return (
     <>
@@ -26,6 +26,7 @@ export default async function StaffNewOrderPage() {
         khrPerUsd={opts.khrPerUsd}
         fixedFacilityId={facilityId}
         detailBase="/staff/orders"
+        showStock={FEATURES.stock}
         showTanks={FEATURES.tanks}
         canDiscount={false}
       />

@@ -1,4 +1,5 @@
 import { BuildingIcon, CylinderIcon, FactoryIcon, WarehouseIcon } from "lucide-react";
+import { notFound } from "next/navigation";
 import { FacilityDialog } from "@/components/forms/catalog-dialogs";
 import { CapacityRing } from "@/components/meters";
 import { PageHeader } from "@/components/page-header";
@@ -6,6 +7,7 @@ import { ActiveBadge, Pill } from "@/components/status-badges";
 import { EmptyState, TableCard, TD, TH } from "@/components/table-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
+import { FEATURES } from "@/lib/features";
 import { fetchTankLevels } from "@/lib/data";
 import { FACILITY_TYPE_LABELS, formatLitres, formatNumber } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
@@ -17,6 +19,7 @@ const TYPE_ICON = { storage: WarehouseIcon, blending: CylinderIcon, refinery: Fa
 
 export default async function FacilitiesPage() {
   await requireRole("owner", "manager");
+  if (!FEATURES.stock) notFound(); // hidden while stock is not tracked (lib/features.ts)
   const db = await createClient();
   const [facilitiesRes, tanks] = await Promise.all([db.from("facilities").select("*").order("code"), fetchTankLevels(db)]);
   if (facilitiesRes.error) throw new Error(facilitiesRes.error.message);

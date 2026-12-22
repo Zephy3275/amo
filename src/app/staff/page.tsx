@@ -10,7 +10,7 @@ import { TankCards } from "@/components/tank-cards";
 import { requireRole } from "@/lib/auth";
 import { fetchTankLevels, OPEN_STATUSES, toOrderBalance } from "@/lib/data";
 import { FEATURES } from "@/lib/features";
-import { formatLitres, formatLongDate, formatMoney, formatQty, formatTime, khDayStartISO } from "@/lib/format";
+import { formatLongDate, formatMoney, formatQty, formatSold, formatTime, khDayStartISO } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
 import { stockByProduct } from "@/lib/stock";
 
@@ -25,7 +25,7 @@ export default async function StaffHome() {
   const db = await createClient();
 
   const [tanks, todayRes, openRes] = await Promise.all([
-    fetchTankLevels(db, { facilityId }),
+    FEATURES.stock ? fetchTankLevels(db, { facilityId }) : Promise.resolve([]),
     // RLS already limits staff to their own facility; the filter makes it explicit.
     db.from("order_balances").select("*").eq("facility_id", facilityId ?? "").gte("created_at", khDayStartISO(0)).order("created_at", { ascending: false }),
     sales
@@ -36,6 +36,7 @@ export default async function StaffHome() {
   const open = (openRes.data ?? []).map(toOrderBalance);
   const sold = today.filter((o) => o.status === "confirmed" || o.status === "delivered");
   const litres = sold.reduce((s, o) => s + o.litres, 0);
+  const units = sold.reduce((s, o) => s + o.units, 0);
   const owed = sumByCurrency(open, (o) => o.currency, (o) => o.balance);
 
   const statusLabels = {
@@ -51,15 +52,18 @@ export default async function StaffHome() {
         { href: "/staff/payments/new", label: t("nav.recordPayment"), Icon: BanknoteIcon, primary: false },
         ...tanksLink,
       ]
-    : [{ href: "/staff/movements/new", label: t("nav.recordMovement"), Icon: ShuffleIcon, primary: true }, ...tanksLink];
+    : FEATURES.stock
+      ? [{ href: "/staff/movements/new", label: t("nav.recordMovement"), Icon: ShuffleIcon, primary: true }, ...tanksLink]
+      : [];
 
   return (
     <>
       <PageHeader
         title={t("staff.greeting", { name: user.profile.full_name.split(" ")[0] })}
-        subtitle={`${user.profile.facility?.name ?? ""} · ${formatLongDate()}`}
+        subtitle={FEATURES.stock ? `${user.profile.facility?.name ?? ""} · ${formatLongDate()}` : formatLongDate()}
       />
 
+      {actions.length ? (
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
         {actions.map(({ href, label, Icon, primary }) => (
           <Link
@@ -75,9 +79,10 @@ export default async function StaffHome() {
           </Link>
         ))}
       </div>
+      ) : null}
 
       <div className="mb-8 grid gap-4 sm:grid-cols-3">
-        <StatCard tone="blue" label={t("staff.litresToday")} value={formatLitres(litres)} />
+        <StatCard tone="blue" label={t("staff.soldToday")} value={formatSold(litres, units)} />
         <StatCard label={t("staff.ordersToday")} value={today.length} />
         {sales ? (
           <StatCard
@@ -89,6 +94,8 @@ export default async function StaffHome() {
         ) : null}
       </div>
 
+      {FEATURES.stock ? (
+      <>
       <h2 className="mb-3 text-lg font-semibold">{FEATURES.tanks ? t("staff.myTanks") : t("staff.myStock")}</h2>
       <div className="mb-8">
         {FEATURES.tanks ? (
@@ -110,6 +117,8 @@ export default async function StaffHome() {
           />
         )}
       </div>
+      </>
+      ) : null}
 
       <h2 className="mb-3 text-lg font-semibold">{t("staff.todaysOrders")}</h2>
       <div className="overflow-hidden rounded-2xl border bg-card">

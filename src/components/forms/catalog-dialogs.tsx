@@ -7,7 +7,9 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { saveCustomer, saveFacility, saveProduct, saveTank, setExchangeRate, setProductActive } from "@/lib/actions/catalog";
+import { FEATURES } from "@/lib/features";
 import { type Currency, CUSTOMER_TYPE_LABELS, FACILITY_TYPE_LABELS, type ProductUnit } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { CheckboxField, FormDialog } from "./form-dialog";
 import type { FacilityOption } from "./types";
 import { useActionRunner } from "./use-server-action";
@@ -140,11 +142,12 @@ export function ProductDialog({
           <Field label="Name (Khmer)" optional error={err("name_km")}>
             <Input name="name_km" defaultValue={product?.nameKm ?? ""} lang="km" />
           </Field>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className={cn("grid grid-cols-2 gap-3", FEATURES.stock ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
             <Field label="Sold by" error={err("unit")}>
-              <NativeSelect name="unit" defaultValue={product?.unit ?? "L"}>
-                <option value="L">Litre (bulk)</option>
-                <option value="unit">Unit (packaged)</option>
+              {/* By the piece is the normal case (22 Dec 2026: AMO sells nothing by the litre). */}
+              <NativeSelect name="unit" defaultValue={product?.unit ?? "unit"}>
+                <option value="unit">Piece (bottle, box, barrel)</option>
+                <option value="L">Litre (bulk, from a tank)</option>
               </NativeSelect>
             </Field>
             <Field label="Currency" error={err("currency")}>
@@ -156,10 +159,14 @@ export function ProductDialog({
             <Field label="Selling price" error={err("sell_price")}>
               <Input name="sell_price" inputMode="decimal" defaultValue={product?.price ?? ""} required />
             </Field>
-            <Field label="Low stock at" error={err("low_stock_at")}>
-              <Input name="low_stock_at" inputMode="decimal" defaultValue={product?.lowStockAt ?? 0} required />
-            </Field>
+            {FEATURES.stock ? (
+              <Field label="Low stock at" error={err("low_stock_at")}>
+                <Input name="low_stock_at" inputMode="decimal" defaultValue={product?.lowStockAt ?? 0} required />
+              </Field>
+            ) : null}
           </div>
+          {/* Kept as it is while stock is hidden (FEATURES.stock). */}
+          {FEATURES.stock ? null : <input type="hidden" name="low_stock_at" value={product?.lowStockAt ?? 0} />}
           {isOwner ? (
             <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-3">
               <Field
