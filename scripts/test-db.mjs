@@ -136,6 +136,12 @@ const adapter = {
 };
 await seedActivity(adapter, { users, log: (m) => console.log(`  seeded: ${m}`) });
 
+// The checks up to EXCHANGE RATE were written for stock tracking (Phases
+// 0-7). A new database starts with tracking off (Phase 7b), so turn it on for
+// them; the STOCK SWITCH section at the end checks tracking off.
+const startedOff = (await db.query(`select track_stock from public.app_settings`)).rows[0]?.track_stock === false;
+await db.exec(`update public.app_settings set track_stock = true`);
+
 // ---------------------------------------------------------------- ledger checks
 console.log("\nLEDGER");
 const levels = Object.fromEntries((await db.query(`select code, volume_l::float as v from public.tank_levels`)).rows.map((r) => [r.code, r.v]));
@@ -425,6 +431,93 @@ await as(users.sales, async () => {
   ok(row.notes === "call before delivery" && row.d === 2, "sales still edits other fields of a draft that has a discount", JSON.stringify(row));
   await db.query(`update public.orders set discount = 0 where id = $1`, [salesDraft]);
   ok((await discountOf(salesDraft)) === 0, "sales may remove a discount");
+});
+
+// ---------------------------------------------------------------- stock switch (Phase 7b)
+console.log("\nSTOCK SWITCH");
+ok(startedOff, "a new database starts with stock tracking off");
+ok(await count(`select count(*) n from public.app_settings`) === 1, "one settings row");
+ok(!!(await fails(`insert into public.app_settings (track_stock) values (true)`)), "a second settings row is refused");
+await db.exec(`update public.app_settings set track_stock = false`);
+
+const x = (await db.query(`
+  select (select id from public.customers where name = 'Angkor Petro Station') as cust,
+         (select id from public.facilities where code = 'KD-STG') as kd,
+         (select id from public.facilities where code = 'SR-BLND') as sr,
+         (select id from public.products where sku = 'DSL') as dsl,
+         (select id from public.products where sku = 'BF-DOT4-500') as brake,
+         (select id from public.tanks where code = 'KD-D01') as kd_tank`)).rows[0];
+const movesOf = (orderId) => count(`select count(*) n from public.stock_movements where order_id = $1`, [orderId]);
+const levelOf = async (code) => Number((await db.query(`select volume_l from public.tank_levels where code = $1`, [code])).rows[0].volume_l);
+const packagedAt = async (sku, facility) =>
+  Number((await db.query(
+    `select coalesce(sum(s.qty), 0) as q from public.product_stock s
+       join public.products p on p.id = s.product_id join public.facilities f on f.id = s.facility_id
+      where p.sku = $1 and f.code = $2`, [sku, facility])).rows[0].q);
+const facilityOf = async (orderId) => (await db.query(`select facility_code from public.order_balances where order_id = $1`, [orderId])).rows[0]?.facility_code;
+const createOff = (facility, items, confirm = true) =>
+  db.query(`select public.create_order($1, $2, 'KHR', $3::jsonb, 0, null, $4) as id`, [x.cust, facility, JSON.stringify(items), confirm]);
+
+let offOrder;
+await as(users.sales, async () => {
+  const tankBefore = await levelOf("PP-D01");
+  const brakeBefore = await packagedAt("BF-DOT4-500", "PP-REF");
+  // no facility, no tank, more litres than any tank holds, more brake fluid than PP-REF has
+  offOrder = (await createOff(null, [{ product_id: x.dsl, qty: 999999 }, { product_id: x.brake, qty: brakeBefore + 100 }])).rows[0].id;
+  const o = (await db.query(`select status, facility_code from public.order_balances where order_id = $1`, [offOrder])).rows[0];
+  ok(o?.status === "confirmed", "tracking off: sales confirms an order with no facility and no tank, larger than the stock");
+  ok(o?.facility_code === "PP-REF", "the order gets the sales person's own facility", JSON.stringify(o));
+  ok((await movesOf(offOrder)) === 0, "confirming moves no stock");
+  ok((await levelOf("PP-D01")) === tankBefore && (await packagedAt("BF-DOT4-500", "PP-REF")) === brakeBefore, "tank and packaged stock are unchanged");
+  ok(!!(await fails(`select public.create_order($1, $2, 'KHR', $3::jsonb)`, [x.cust, x.kd, JSON.stringify([{ product_id: x.brake, qty: 1 }])])), "sales still cannot create orders for another facility");
+  const msg = await fails(`select public.create_order($1, null, 'KHR', $2::jsonb)`, [x.cust, JSON.stringify([{ product_id: x.dsl, tank_id: x.kd_tank, qty: 1 }])]);
+  ok(/not at this order's facility/.test(msg || ""), "a tank, when given, is still checked", msg);
+  const draft = (await createOff(null, [{ product_id: x.brake, qty: 1 }], false)).rows[0].id;
+  await db.query(`select public.confirm_order($1)`, [draft]);
+  ok((await movesOf(draft)) === 0 && (await db.query(`select status from public.orders where id = $1`, [draft])).rows[0].status === "confirmed", "a draft confirmed later moves no stock either");
+  ok((await db.query(`select public.order_facility_id() as f`)).rows[0].f === (await db.query(`select id from public.facilities where code = 'PP-REF'`)).rows[0].id, "order_facility_id() is the sales person's facility");
+  ok(!!(await fails(`select public.stock_tracked()`)), "internal stock_tracked() not callable");
+});
+
+await as(users.manager, async () => {
+  const first = (await createOff(null, [{ product_id: x.brake, qty: 2 }])).rows[0].id;
+  ok((await facilityOf(first)) === "KD-STG", "manager orders without a facility go to the first active facility (no default set)", await facilityOf(first));
+  await db.query(`select public.cancel_order($1, 'Phase 7b check')`, [offOrder]);
+  ok((await db.query(`select status from public.orders where id = $1`, [offOrder])).rows[0].status === "cancelled" && (await movesOf(offOrder)) === 0, "cancelling an order confirmed without tracking moves no stock");
+});
+
+console.log("\nSETTINGS");
+const settings = async () => (await db.query(`select track_stock, default_facility_id from public.app_settings`)).rows[0];
+for (const [name, id] of [["sales", users.sales], ["ops", users.ops], ["manager", users.manager]]) {
+  await as(id, async () => {
+    ok(await count(`select count(*) n from public.app_settings`) === 1, `${name} reads the settings`);
+    await db.query(`update public.app_settings set track_stock = true, default_facility_id = $1`, [x.sr]).catch(() => {});
+  });
+  const s = await settings();
+  ok(s.track_stock === false && s.default_facility_id === null, `${name} cannot change the settings (no rows changed)`, JSON.stringify(s));
+}
+await as(users.owner, async () => {
+  await db.query(`update public.app_settings set default_facility_id = $1`, [x.sr]);
+  ok(await count(`select count(*) n from public.audit_log where table_name = 'app_settings' and user_id = auth.uid()`) === 1, "the owner changes the default facility (audited)");
+  ok(!!(await fails(`insert into public.app_settings (track_stock) values (true)`)), "the owner cannot add a settings row");
+  ok(!!(await fails(`delete from public.app_settings`)), "the owner cannot delete the settings");
+});
+await as(users.manager, async () => {
+  const id = (await createOff(null, [{ product_id: x.brake, qty: 1 }])).rows[0].id;
+  ok((await facilityOf(id)) === "SR-BLND", "manager orders then go to the default facility in the settings", await facilityOf(id));
+});
+await as(users.owner, async () => {
+  await db.query(`update public.app_settings set track_stock = true`);
+  const msg = await fails(`select public.create_order($1, null, 'KHR', $2::jsonb)`, [x.cust, JSON.stringify([{ product_id: x.dsl, qty: 1 }])]);
+  ok(/Choose a tank/.test(msg || ""), "with tracking switched back on, a litre line needs a tank again", msg);
+  await db.query(`update public.app_settings set track_stock = false`);
+});
+await as(intruder, async () => {
+  ok(await count(`select count(*) n from public.app_settings`) === 0, "self sign-up (no profile) sees no settings");
+});
+await asAnon(async () => {
+  ok(!!(await fails(`select * from public.app_settings`)), "anonymous cannot read the settings");
+  ok(!!(await fails(`select public.order_facility_id()`)), "anonymous cannot call order_facility_id()");
 });
 
 console.log(`\n${passes} passed, ${failures} failed`);

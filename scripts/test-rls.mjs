@@ -142,6 +142,28 @@ await check("manager", "cannot call admin_upsert_profile", async () =>
   Boolean((await manager.db.rpc("admin_upsert_profile", { p_user_id: manager.user.id, p_full_name: "x", p_role: "owner" })).error),
 );
 
+// Settings (Phase 7b). Writes re-send the current values, so even a broken
+// policy could not flip the stock switch the test site runs on: the update
+// must come back with no rows for everyone but the owner.
+const [settings] = await rows(owner.db.from("app_settings").select("track_stock, default_facility_id"));
+const resend = (who) =>
+  who.db
+    .from("app_settings")
+    .update({ track_stock: settings?.track_stock, default_facility_id: settings?.default_facility_id ?? null })
+    .eq("singleton", true)
+    .select("id");
+await check("anon", "cannot read the settings", async () => refused(anon.from("app_settings").select("track_stock")));
+for (const [name, who] of [["sales", sales], ["ops", ops], ["manager", manager]]) {
+  await check(name, "reads the settings", async () => (await rows(who.db.from("app_settings").select("track_stock"))).length === 1);
+  await check(name, "cannot change the settings", async () => refused(resend(who)));
+}
+await check("sales", "cannot call the internal stock_tracked()", async () => Boolean((await sales.db.rpc("stock_tracked")).error));
+await check("sales", "order_facility_id() is the sales person's facility", async () => {
+  const [f] = await rows(sales.db.from("facilities").select("id").eq("code", "PP-REF"));
+  return (await sales.db.rpc("order_facility_id")).data === f?.id;
+});
+await check("owner", "can change the settings (same values re-sent)", async () => (await rows(resend(owner))).length === 1);
+
 await check("owner", "reads product_costs", async () => (await rows(owner.db.from("product_costs").select("id"))).length > 0);
 await check("owner", "tank levels add up to the ledger", async () => {
   const levels = await rows(owner.db.from("tank_levels").select("tank_id, volume_l"));
