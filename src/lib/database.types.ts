@@ -20,6 +20,38 @@ export type Database = {
   }
   public: {
     Tables: {
+      app_settings: {
+        Row: {
+          default_facility_id: string | null
+          id: string
+          singleton: boolean
+          track_stock: boolean
+          updated_at: string
+        }
+        Insert: {
+          default_facility_id?: string | null
+          id?: string
+          singleton?: boolean
+          track_stock?: boolean
+          updated_at?: string
+        }
+        Update: {
+          default_facility_id?: string | null
+          id?: string
+          singleton?: boolean
+          track_stock?: boolean
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "app_settings_default_facility_id_fkey"
+            columns: ["default_facility_id"]
+            isOneToOne: false
+            referencedRelation: "facilities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_log: {
         Row: {
           action: string
@@ -766,7 +798,8 @@ export type Database = {
           p_currency: Database["public"]["Enums"]["currency_code"]
           p_customer_id: string
           p_discount?: number
-          p_facility_id: string
+          /** null: the database fills it in (order_facility_id(), Phase 7b) */
+          p_facility_id: string | null
           p_items: Json
           p_notes?: string
         }
@@ -782,6 +815,7 @@ export type Database = {
         Returns: boolean
       }
       mark_order_delivered: { Args: { p_order_id: string }; Returns: undefined }
+      order_facility_id: { Args: never; Returns: string }
       record_movement: {
         Args: {
           p_facility_id?: string

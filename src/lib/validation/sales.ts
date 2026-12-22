@@ -13,7 +13,9 @@ const qtyString = z
 
 export const orderFormSchema = z.object({
   customer_id: z.string().min(1, "Choose a customer"),
-  facility_id: z.string().min(1, "Choose a facility"),
+  // Asked only while stock is shown (FEATURES.stock); the form checks it then.
+  // Otherwise the database fills it in (Phase 7b).
+  facility_id: z.string(),
   currency,
   discount: z
     .string()
@@ -38,7 +40,8 @@ export type OrderFormValues = z.input<typeof orderFormSchema>;
 // ----- Server-side order schema (what the Server Action accepts) -----
 export const orderSchema = z.object({
   customer_id: id,
-  facility_id: id,
+  /** Missing: the database picks it (the staff member's facility, else the default). */
+  facility_id: optionalId,
   currency,
   discount: z.number().finite().min(0).default(0),
   notes: optionalText(500),

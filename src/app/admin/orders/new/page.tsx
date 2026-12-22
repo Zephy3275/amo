@@ -10,15 +10,17 @@ export const metadata = { title: "New order" };
 export default async function NewOrderPage() {
   await requireRole("owner", "manager");
   const db = await createClient();
-  const opts = await loadFormOptions(db, { withCustomers: true });
+  const opts = await loadFormOptions(db, { withCustomers: true, withStock: FEATURES.stock });
   return (
     <>
       <PageHeader
         title="New order"
         subtitle={
-          FEATURES.tanks
-            ? "Bulk lines: product + tank + litres. Packaged lines: product + units. Confirming takes the stock out of the tank."
-            : "Tap the products, then type litres or units. Prices come from the product list; confirming takes the stock out."
+          !FEATURES.stock
+            ? "Pick the customer and currency, tap the products, then type how many. Prices come from the product list."
+            : FEATURES.tanks
+              ? "Bulk lines: product + tank + litres. Packaged lines: product + units. Confirming takes the stock out of the tank."
+              : "Tap the products, then type litres or units. Prices come from the product list; confirming takes the stock out."
         }
       />
       <OrderForm
@@ -29,6 +31,7 @@ export default async function NewOrderPage() {
         stock={opts.stock}
         khrPerUsd={opts.khrPerUsd}
         detailBase="/admin/orders"
+        showStock={FEATURES.stock}
         showTanks={FEATURES.tanks}
         canDiscount
       />

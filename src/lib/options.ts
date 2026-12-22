@@ -15,13 +15,18 @@ export function toTankOption(t: TankLevel): TankOption {
   };
 }
 
-/** Option lists for the movement, batch and order forms (plus the current exchange rate and stock). */
-export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean } = {}) {
+/**
+ * Option lists for the movement, batch and order forms (plus the current
+ * exchange rate and stock). withStock: false skips the tank and stock reads
+ * (empty lists), for screens that don't show stock (FEATURES.stock off).
+ */
+export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean; withStock?: boolean } = {}) {
+  const withStock = opts.withStock ?? true;
   const [facilitiesRes, productsRes, tankLevels, productStock, customersRes, rateRes] = await Promise.all([
     db.from("facilities").select("id, code, name").eq("active", true).order("code"),
     db.from("products").select("id, sku, name_en, name_km, category, unit, currency, sell_price").eq("active", true).order("name_en"),
-    fetchTankLevels(db),
-    fetchProductStock(db),
+    withStock ? fetchTankLevels(db) : Promise.resolve([]),
+    withStock ? fetchProductStock(db) : Promise.resolve({ total: new Map<string, number>(), byFacility: new Map<string, { facilityId: string; qty: number }[]>() }),
     opts.withCustomers
       ? db.from("customers").select("id, name").eq("active", true).order("name")
       : Promise.resolve({ data: [] as { id: string; name: string }[] }),

@@ -31,8 +31,11 @@ const toNumber = (v: string | undefined) => {
 /**
  * New order: tap products from the catalogue, type the quantity. Prices always
  * come from the catalogue (the database copies them); nobody types a price.
- * With tanks hidden (FEATURES.tanks) the server picks the tank for each
- * litre line; with tanks shown, each litre line asks for one.
+ * With stock hidden (FEATURES.stock off, Phase 7b) the screen asks for no
+ * facility and shows no stock: the database fills in the facility. With
+ * stock shown, the facility and stock figures return; then, with tanks
+ * hidden, the server picks the tank for each litre line, and with tanks
+ * shown each litre line asks for one.
  */
 export function OrderForm({
   customers,
@@ -43,24 +46,31 @@ export function OrderForm({
   khrPerUsd = null,
   fixedFacilityId,
   detailBase,
-  showTanks,
+  showStock,
+  showTanks: tanksShown,
   canDiscount,
 }: {
   customers: CustomerOption[];
+  /** Used only with showStock. */
   facilities: FacilityOption[];
   products: ProductOption[];
+  /** Used only with showStock. */
   tanks: TankOption[];
-  /** Packaged stock per facility (litres come from the tanks). */
+  /** Packaged stock per facility (litres come from the tanks). Used only with showStock. */
   stock: StockOption[];
   /** Riel per dollar for new orders; without it only products priced in the order's currency can be sold. */
   khrPerUsd?: number | null;
   fixedFacilityId?: string | null;
   /** Where to go after saving, e.g. "/admin/orders" -> /admin/orders/<id> */
   detailBase: string;
+  /** Facility choice and stock figures (FEATURES.stock). */
+  showStock: boolean;
   showTanks: boolean;
   /** Owner and manager only; the database refuses a discount from anyone else. */
   canDiscount: boolean;
 }) {
+  // Tank choices only ever appear together with the stock (FEATURES.stock and FEATURES.tanks).
+  const showTanks = showStock && tanksShown;
   const t = useTranslations("order");
   const tc = useTranslations("common");
   const locale = useLocale();
@@ -98,10 +108,14 @@ export function OrderForm({
     })
     .sort((a, b) => rank(a) - rank(b) || a.nameEn.localeCompare(b.nameEn));
   const orderPrice = new Map(sellable.map((p) => [p.id, p.orderPrice]));
-  const available = (p: ProductOption) => availableAt(p, facilityId, tanks, stock);
-  // With tanks hidden, a litre product needs a tank for it at the facility (the server picks it).
+  const available = (p: ProductOption) => (showStock ? availableAt(p, facilityId, tanks, stock) : null);
+  // With stock shown and tanks hidden, a litre product needs a tank for it at the facility (the server picks it).
   const stocked = (p: ProductOption) =>
-    showTanks || p.unit !== "L" || !facilityId || tanks.some((tk) => tk.active && tk.facilityId === facilityId && tk.productId === p.id);
+    !showStock ||
+    showTanks ||
+    p.unit !== "L" ||
+    !facilityId ||
+    tanks.some((tk) => tk.active && tk.facilityId === facilityId && tk.productId === p.id);
 
   const needle = query.trim().toLowerCase();
   const shown = (
@@ -123,6 +137,10 @@ export function OrderForm({
 
   function send(values: Output, confirm: boolean) {
     let ok = true;
+    if (showStock && !values.facility_id) {
+      form.setError("facility_id", { message: t("chooseFacility") });
+      ok = false;
+    }
     values.lines.forEach((l, i) => {
       const p = productById.get(l.product_id);
       if (showTanks && p?.unit === "L" && !l.tank_id) {
@@ -139,7 +157,7 @@ export function OrderForm({
     startTransition(async () => {
       const result = await createOrder({
         customer_id: values.customer_id,
-        facility_id: values.facility_id,
+        facility_id: showStock ? values.facility_id : undefined,
         currency: values.currency,
         discount: canDiscount ? values.discount : 0,
         notes: values.notes || undefined,
@@ -163,7 +181,7 @@ export function OrderForm({
 
   return (
     <form className="grid gap-6" onSubmit={(e) => e.preventDefault()}>
-      <section className="grid gap-4 rounded-2xl border bg-card p-6 md:grid-cols-3">
+      <section className={cn("grid gap-4 rounded-2xl border bg-card p-6", showStock ? "md:grid-cols-3" : "md:grid-cols-2")}>
         <Field label={tc("customer")} error={errors.customer_id?.message}>
           <NativeSelect {...form.register("customer_id")} className="h-10">
             <option value="">{t("chooseCustomer")}</option>
@@ -174,27 +192,29 @@ export function OrderForm({
             ))}
           </NativeSelect>
         </Field>
-        <Field label={tc("facility")} error={errors.facility_id?.message}>
-          {fixedFacilityId ? (
-            <div className="flex h-10 items-center rounded-lg border bg-muted/50 px-3 text-sm">
-              {facilities.find((f) => f.id === fixedFacilityId)?.name ?? "—"}
-            </div>
-          ) : (
-            <NativeSelect
-              {...form.register("facility_id", {
-                onChange: () => (form.getValues("lines") ?? []).forEach((_, i) => form.setValue(`lines.${i}.tank_id`, "")),
-              })}
-              className="h-10"
-            >
-              <option value="">{t("chooseFacility")}</option>
-              {facilities.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.code} · {f.name}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        </Field>
+        {showStock ? (
+          <Field label={tc("facility")} error={errors.facility_id?.message}>
+            {fixedFacilityId ? (
+              <div className="flex h-10 items-center rounded-lg border bg-muted/50 px-3 text-sm">
+                {facilities.find((f) => f.id === fixedFacilityId)?.name ?? "—"}
+              </div>
+            ) : (
+              <NativeSelect
+                {...form.register("facility_id", {
+                  onChange: () => (form.getValues("lines") ?? []).forEach((_, i) => form.setValue(`lines.${i}.tank_id`, "")),
+                })}
+                className="h-10"
+              >
+                <option value="">{t("chooseFacility")}</option>
+                {facilities.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.code} · {f.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            )}
+          </Field>
+        ) : null}
         <Field label={t("currency")} hint={khrPerUsd ? t("convertedAt", { rate: formatRate(khrPerUsd) }) : t("onlyCurrency", { currency })}>
           <div className="grid h-10 grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1">
             {(["KHR", "USD"] as const).map((c) => (
@@ -224,7 +244,7 @@ export function OrderForm({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
           <div>
             <h2 className="font-semibold">{tc("product")}</h2>
-            <p className="text-xs text-muted-foreground">{facilityId ? t("pickHint") : t("chooseFacilityFirst")}</p>
+            <p className="text-xs text-muted-foreground">{showStock && !facilityId ? t("chooseFacilityFirst") : t("pickHint")}</p>
           </div>
           <div className="relative w-full sm:w-72">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -262,7 +282,8 @@ export function OrderForm({
                 >
                   <ProductThumb category={p.category} className="size-12" />
                   <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 text-sm font-semibold" lang={name === p.nameKm ? "km" : undefined}>
+                    {/* room for the "Added" badge, so it never covers the name */}
+                    <span className={cn("line-clamp-2 text-sm font-semibold", added && "pr-16")} lang={name === p.nameKm ? "km" : undefined}>
                       {name}
                     </span>
                     <span className="num block text-sm">
@@ -379,7 +400,7 @@ export function OrderForm({
       </section>
 
       <section className="grid gap-6 md:grid-cols-[1fr_320px]">
-        <div className="grid gap-4 rounded-2xl border bg-card p-6">
+        <div className="grid content-start gap-4 rounded-2xl border bg-card p-6">
           <Field label={tc("notes")} optional error={errors.notes?.message}>
             <Textarea {...form.register("notes")} rows={3} />
           </Field>

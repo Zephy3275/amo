@@ -24,7 +24,18 @@ function stockTone(stock: number, lowAt: number): { dot: string; label?: string 
   return { dot: "bg-emerald-500" };
 }
 
-export function ProductsTable({ rows, categories, isOwner }: { rows: ProductTableRow[]; categories: string[]; isOwner: boolean }) {
+export function ProductsTable({
+  rows,
+  categories,
+  isOwner,
+  showStock,
+}: {
+  rows: ProductTableRow[];
+  categories: string[];
+  isOwner: boolean;
+  /** The Stock column and the per-facility breakdown (FEATURES.stock). */
+  showStock: boolean;
+}) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   if (!rows.length) return <EmptyState title="No products match" hint="Try another search or category." />;
   const colSpan = isOwner ? 9 : 7;
@@ -33,11 +44,11 @@ export function ProductsTable({ rows, categories, isOwner }: { rows: ProductTabl
     <Table>
       <TableHeader>
         <TableRow className="hover:bg-transparent">
-          <TableHead className={cn(TH, "w-10")} />
+          {showStock ? <TableHead className={cn(TH, "w-10")} /> : null}
           <TableHead className={TH}>Product</TableHead>
           <TableHead className={TH}>Category</TableHead>
           <TableHead className={cn(TH, "text-right")}>Price</TableHead>
-          <TableHead className={cn(TH, "text-right")}>Stock</TableHead>
+          {showStock ? <TableHead className={cn(TH, "text-right")}>Stock</TableHead> : null}
           {isOwner ? (
             <>
               <TableHead className={cn(TH, "text-right")}>Cost</TableHead>
@@ -53,10 +64,11 @@ export function ProductsTable({ rows, categories, isOwner }: { rows: ProductTabl
           const p = r.product;
           const tone = stockTone(r.stock, p.lowStockAt);
           const margin = r.cost != null && r.costCurrency === p.currency && p.price > 0 ? (p.price - r.cost) / p.price : null;
-          const expanded = !!open[p.id];
+          const expanded = showStock && !!open[p.id];
           return (
             <Fragment key={p.id}>
               <TableRow className={cn("group", !p.active && "opacity-55")}>
+                {showStock ? (
                 <TableCell className={cn(TD, "pr-0")}>
                   <button
                     type="button"
@@ -68,6 +80,7 @@ export function ProductsTable({ rows, categories, isOwner }: { rows: ProductTabl
                     <ChevronRightIcon className={cn("size-4 transition-transform", expanded && "rotate-90")} />
                   </button>
                 </TableCell>
+                ) : null}
                 <TableCell className={TD}>
                   <div className="flex items-center gap-3">
                     <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-sm font-semibold text-muted-foreground">
@@ -93,6 +106,7 @@ export function ProductsTable({ rows, categories, isOwner }: { rows: ProductTabl
                   {formatMoney(p.price, p.currency)}
                   <span className="text-muted-foreground">/{p.unit === "L" ? "L" : "unit"}</span>
                 </TableCell>
+                {showStock ? (
                 <TableCell className={cn(TD, "text-right")}>
                   <span className="inline-flex items-center gap-2">
                     <span className={cn("size-2 rounded-full", tone.dot)} aria-hidden />
@@ -100,6 +114,7 @@ export function ProductsTable({ rows, categories, isOwner }: { rows: ProductTabl
                   </span>
                   {tone.label ? <span className="block text-[11px] text-amber-700">{tone.label}</span> : null}
                 </TableCell>
+                ) : null}
                 {isOwner ? (
                   <>
                     <TableCell className={cn(TD, "num text-right text-muted-foreground")}>

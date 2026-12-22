@@ -57,7 +57,9 @@ export async function OrderDetail({
             <PaymentStatusBadge status={order.paymentStatus} daysOverdue={order.daysOverdue} labels={statusLabels} />
           </div>
           <p className="mt-1.5 text-[15px] text-muted-foreground">
-            {order.customerName ?? "—"} · {order.facilityName ?? order.facilityCode} · {formatDateTime(order.createdAt)}
+            {[order.customerName ?? "—", FEATURES.stock ? (order.facilityName ?? order.facilityCode) : null, formatDateTime(order.createdAt)]
+              .filter(Boolean)
+              .join(" · ")}
             {createdByName ? ` · ${t("createdBy")} ${createdByName}` : ""}
           </p>
         </div>
@@ -180,7 +182,7 @@ export async function OrderDetail({
         )}
       </TableCard>
 
-      {movements.length ? (
+      {FEATURES.stock && movements.length ? (
         <TableCard>
           <div className="border-b px-5 py-4 font-semibold">Stock movements</div>
           <div className="divide-y">

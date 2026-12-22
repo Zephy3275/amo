@@ -1,7 +1,8 @@
 # AMO Operations System
 
-Operations system for **AMO (Apex Mega Oil)**, Cambodia: bulk fuel (≈90%, sold by the litre from tanks) and packaged
-lubricants (≈10%, per unit). One Next.js app with three portals: **Admin** `/admin` (owner, manager), **Staff**
+Operations system for **AMO (Apex Mega Oil)**, Cambodia. Built first for bulk fuel sold by the litre from tanks; since
+December 2026 the owner sells packaged oil by the piece (bottles, boxes, barrels), so stock tracking, tanks and
+facilities are switched off for now (see "Switches" below). One Next.js app with three portals: **Admin** `/admin` (owner, manager), **Staff**
 `/staff` (sales, plant/warehouse), **Customer** `/portal` (placeholder). English + Khmer, KHR + USD.
 
 Database, login and data access run on **Neon** (Postgres + Neon Auth + Neon Data API). There is no local database
@@ -56,7 +57,7 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run db:seed` | Migrations + `db/seed.sql` (the catalogue, once). Needs `ALLOW_SEED=1` |
 | `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity. Needs `ALLOW_SEED=1`; safe to re-run |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
-| `npm run test:db` | Offline: migrations + seed + 116 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:db` | Offline: migrations + seed + 152 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
 
 A schema change is a new file in `db/migrations/` plus the matching change in `src/lib/database.types.ts` (kept by
 hand), then `npm run db:migrate` on `development`. Never edit a migration that has been applied.
@@ -73,8 +74,11 @@ hand), then `npm run db:migrate` on `development`. Never edit a migration that h
 | **3 Staff portal** | Staff home (my facility's tanks, today's orders), new order, record payment, tanks, record movement; English/Khmer switch; error boundaries + request error logging; `test:rls` script |
 | **Since** | Moved from Supabase to Neon; owner's Users page on Neon Auth; every product sells in KHR and USD at the owner's exchange rate; renamed to AMO; test site on Vercel with demo data (see Hosting) |
 | **Simplified for go-live** | Tanks and Production hidden by a switch (`src/lib/features.ts`; tanks keep working behind the scenes); order screen with a product picker (search, placeholder pictures, stock per facility); discounts for owner and manager only |
+| **Orders without stock** (PLAN2 7b) | Stock tracking off behind a database switch (`app_settings.track_stock`): confirming moves no stock and is never refused for stock. The order screen asks only customer, currency, products and quantities; the facility is filled in by the database and shown nowhere on orders or invoices. Dashboard from orders (sold today, drafts, orders per day, recent orders, top products). Movements and Facilities pages hidden |
 
-Next: the Neon `production` branch with real data (product photos when the owner has them). Not built yet: the customer portal (placeholder), online payments.
+Next: PLAN2 Phase 7c (boxes of 6/8/24, barrel prices, free samples, customer search with "+ New customer", sales
+areas, items in the orders list), then the Neon `production` branch with real data (product photos when the owner has
+them). Not built yet: the customer portal (placeholder), online payments.
 
 ## Hosting
 
@@ -148,6 +152,27 @@ The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app
     fullest for stock going out and the emptiest for stock coming in. A "General" tank (no product) is never picked.
     A litre product with no tank at the chosen facility can't be picked on the order screen. The database is
     unchanged (lines and movements still name a tank), so switching tanks back on needs no data migration.
+12. **Orders without stock** (PLAN2 Phase 7b, decided by Zeph 20 Dec 2026): one settings row, `public.app_settings`
+    (everyone internal reads it, only the owner changes it, audited). While `track_stock` is off, `confirm_order()`
+    writes no stock movements and a litre line needs no tank (a tank, when given, is still checked). An order sent
+    without a facility gets `order_facility_id()`: a staff member's own facility, else `default_facility_id`, else the
+    first active facility by code; RLS still keeps sales to their own facility. A database that already held stock
+    movements kept tracking on when the migration ran; a new one starts with it off. Orders confirmed while tracking
+    was off have no movements, so turning it on later starts from a stock count.
+
+## Switches
+
+| Switch | Where | Now | What it does |
+| --- | --- | --- | --- |
+| `FEATURES.tanks` | `src/lib/features.ts` | off | Tanks pages and tank choices on forms |
+| `FEATURES.production` | `src/lib/features.ts` | off | Production page and the dashboard's production section |
+| `FEATURES.stock` | `src/lib/features.ts` | off | Stock on screen: Movements and Facilities pages, the ops "Record movement" page, stock figures, the facility on orders and invoices, the stock dashboard |
+| `track_stock` | `public.app_settings` (database) | off | Whether confirming an order takes the stock out and can be refused for stock |
+| `default_facility_id` | `public.app_settings` (database) | development: PP-REF | Where owner and manager orders go when no facility is given (empty: first active facility) |
+
+**To track stock again** (after the owner counts her stock): record the counts as IN movements, then set
+`FEATURES.stock` to true (and `FEATURES.tanks` while setting up tanks for anything sold by the litre), and as the owner
+run `update public.app_settings set track_stock = true`. Run the click-through with `STOCK=1` afterwards.
 
 ## Before real use
 
@@ -156,8 +181,8 @@ The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app
   a Neon Auth admin, **public sign-up disabled**.
 - Vercel's **Production** variables switched to the `production` branch (with a new cookie secret); Preview stays on
   `development`.
-- One tank per bulk product at each facility that stocks it (the Tanks page is hidden: switch `FEATURES.tanks` on
-  for the set-up, or create them with a script).
+- One active facility (orders and staff logins still need one; the Facilities page is hidden, so create it with a
+  script or switch `FEATURES.stock` on for the set-up). No tanks while stock tracking is off.
 - Different `NEON_AUTH_COOKIE_SECRET` per environment; secrets only in the host's dashboard and `.env.local`.
 - Neon Launch plan (longer restore history) plus a scheduled backup; Vercel Pro (Hobby is non-commercial only).
 - The demo logins are listed on the login page in development only (or when `NEXT_PUBLIC_SHOW_DEMO_LOGINS=true`;

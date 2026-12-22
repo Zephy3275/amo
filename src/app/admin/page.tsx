@@ -4,17 +4,17 @@ import { type VolumePoint, VolumeChart } from "@/components/charts/volume-chart"
 import { LevelBar } from "@/components/meters";
 import { moneyLines, sumByCurrency } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
+import { GrossProfitCard } from "@/components/gross-profit-card";
+import { SalesDashboard } from "@/components/sales-dashboard";
 import { StatCard, StatValueLines } from "@/components/stat-card";
 import { BatchStatusBadge, MovementTypeBadge, Pill } from "@/components/status-badges";
 import { requireRole } from "@/lib/auth";
 import { fetchProductStock, fetchTankLevels, OPEN_STATUSES, toOrderBalance } from "@/lib/data";
 import { FEATURES } from "@/lib/features";
 import {
-  type Currency,
   formatDayLabel,
   formatLitres,
   formatLongDate,
-  formatMoney,
   formatNumber,
   formatPercent,
   formatQty,
@@ -22,9 +22,9 @@ import {
   khDate,
   khDateOf,
   khDayStartISO,
-  priceIn,
 } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
+import { ownerGrossProfit } from "@/lib/profit";
 import { movementRoute, stockByProduct } from "@/lib/stock";
 
 export const metadata = { title: "Dashboard" };
@@ -33,6 +33,8 @@ export default async function DashboardPage() {
   const user = await requireRole("owner", "manager");
   const isOwner = user.profile.role === "owner";
   const db = await createClient();
+  // Stock hidden (Phase 7b): confirming moves no stock, so the dashboard reads orders only.
+  if (!FEATURES.stock) return <SalesDashboard db={db} isOwner={isOwner} />;
   const today = khDayStartISO(0);
   const weekStart = khDayStartISO(6);
 
@@ -228,31 +230,7 @@ export default async function DashboardPage() {
           </section>
           ) : null}
 
-          {profit ? (
-            <section className="rounded-2xl border border-amber-200 bg-amber-50/40 p-6">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="font-semibold">Gross Profit · 7 Days</h2>
-                <Pill tone="amber" dot={false} className="rounded-md text-[11px]">
-                  OWNER ONLY
-                </Pill>
-              </div>
-              {(["KHR", "USD"] as const)
-                .filter((c) => profit[c].revenue > 0)
-                .map((c) => (
-                  <div key={c} className="mb-2 flex items-baseline justify-between text-sm">
-                    <span className="text-muted-foreground">{c}</span>
-                    <span>
-                      <span className="num text-lg font-bold">{formatMoney(profit[c].revenue - profit[c].cost, c)}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {formatPercent(profit[c].revenue ? (profit[c].revenue - profit[c].cost) / profit[c].revenue : 0)} margin
-                      </span>
-                    </span>
-                  </div>
-                ))}
-              {profit.missingCosts ? <p className="text-xs text-amber-800">{profit.missingCosts} lines have no cost price yet.</p> : null}
-              <p className="mt-2 text-xs text-muted-foreground">From product_costs, which only the owner can read.</p>
-            </section>
-          ) : null}
+          {profit ? <GrossProfitCard profit={profit} /> : null}
         </div>
         ) : null}
       </div>
@@ -280,37 +258,3 @@ export default async function DashboardPage() {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Owner only: revenue minus cost for confirmed lines in the period (same currency only). */
-async function ownerGrossProfit(db: Awaited<ReturnType<typeof createClient>>, since: string) {
-  const [itemsRes, costsRes] = await Promise.all([
-    db
-      .from("order_items")
-      .select("qty, line_total, product_id, ord:orders!inner(currency, confirmed_at, status, khr_per_usd)")
-      .gte("ord.confirmed_at", since)
-      .in("ord.status", ["confirmed", "delivered"]),
-    db.from("product_costs").select("product_id, cost_price, currency, effective_from").order("effective_from", { ascending: false }),
-  ]);
-  const costs = costsRes.data ?? [];
-  const result: Record<Currency, { revenue: number; cost: number }> & { missingCosts: number } = {
-    KHR: { revenue: 0, cost: 0 },
-    USD: { revenue: 0, cost: 0 },
-    missingCosts: 0,
-  };
-  for (const item of itemsRes.data ?? []) {
-    const order = item.ord;
-    if (!order?.confirmed_at) continue;
-    const day = khDateOf(order.confirmed_at);
-    // Latest cost on that day, converted at the order's own rate when the
-    // product was sold in the other currency.
-    const cost = costs.find((c) => c.product_id === item.product_id && c.effective_from <= day);
-    const rate = order.khr_per_usd == null ? null : Number(order.khr_per_usd);
-    const unitCost = cost ? priceIn(Number(cost.cost_price), cost.currency, order.currency, rate) : null;
-    if (unitCost === null) {
-      result.missingCosts += 1;
-      continue;
-    }
-    result[order.currency].revenue += Number(item.line_total ?? 0);
-    result[order.currency].cost += Number(item.qty) * unitCost;
-  }
-  return result;
-}

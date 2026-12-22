@@ -19,7 +19,9 @@ export default async function StaffLayout({ children }: LayoutProps<"/staff">) {
           { href: "/staff/orders/new", label: t("nav.newOrder") },
           { href: "/staff/payments/new", label: t("nav.recordPayment") },
         ]
-      : [{ href: "/staff/movements/new", label: t("nav.recordMovement") }]),
+      : FEATURES.stock
+        ? [{ href: "/staff/movements/new", label: t("nav.recordMovement") }]
+        : []),
     ...(FEATURES.tanks ? [{ href: "/staff/tanks", label: t("nav.tanks") }] : []),
   ];
 
@@ -32,7 +34,7 @@ export default async function StaffLayout({ children }: LayoutProps<"/staff">) {
         <UserFooter
           name={user.profile.full_name}
           email={user.email}
-          detail={user.profile.facility ? `${user.profile.facility.code} · ${user.profile.facility.name}` : undefined}
+          detail={FEATURES.stock && user.profile.facility ? `${user.profile.facility.code} · ${user.profile.facility.name}` : undefined}
           signOutLabel={t("common.signOut")}
         />
       }

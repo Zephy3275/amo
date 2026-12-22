@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
 import { param, searchTerm, toOrderBalance } from "@/lib/data";
-import { formatDate, formatLitres, formatMoney, formatQty } from "@/lib/format";
+import { FEATURES } from "@/lib/features";
+import { formatDate, formatMoney, formatQty, formatSold } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   const sp = await props.searchParams;
   const q = searchTerm(sp.q);
   const status = param(sp.status);
-  const facility = param(sp.facility);
+  const facility = FEATURES.stock ? param(sp.facility) : "";
 
   const db = await createClient();
   let query = db.from("order_balances").select("*").order("created_at", { ascending: false }).limit(300);
@@ -32,13 +33,15 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   const [ordersRes, facilitiesRes] = await Promise.all([query, db.from("facilities").select("code, name").order("code")]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);
-  const litres = orders.filter((o) => o.status !== "cancelled" && o.status !== "draft").reduce((s, o) => s + o.litres, 0);
+  const sold = orders.filter((o) => o.status !== "cancelled" && o.status !== "draft");
+  const litres = sold.reduce((s, o) => s + o.litres, 0);
+  const units = sold.reduce((s, o) => s + o.units, 0);
 
   return (
     <>
       <PageHeader
         title="Orders"
-        subtitle={`${orders.length} orders shown · ${formatLitres(litres)} sold`}
+        subtitle={`${orders.length} orders shown · ${formatSold(litres, units)} sold`}
         actions={
           <>
             <Button variant="outline" size="lg" asChild>
@@ -57,7 +60,9 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
       <FilterBar>
         <SearchInput placeholder="Search by order code or customer…" className="flex-1" />
         <FilterSelect param="status" allLabel="All statuses" options={STATUSES.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} />
-        <FilterSelect param="facility" allLabel="All facilities" options={(facilitiesRes.data ?? []).map((f) => ({ value: f.code, label: f.code }))} />
+        {FEATURES.stock ? (
+          <FilterSelect param="facility" allLabel="All facilities" options={(facilitiesRes.data ?? []).map((f) => ({ value: f.code, label: f.code }))} />
+        ) : null}
       </FilterBar>
       <TableCard>
         {orders.length === 0 ? (
@@ -68,7 +73,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
               <TableRow className="hover:bg-transparent">
                 <TableHead className={TH}>Order</TableHead>
                 <TableHead className={TH}>Customer</TableHead>
-                <TableHead className={TH}>Facility</TableHead>
+                {FEATURES.stock ? <TableHead className={TH}>Facility</TableHead> : null}
                 <TableHead className={cn(TH, "text-right")}>Quantity</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Total</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Balance</TableHead>
@@ -86,7 +91,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                     <p className="text-xs text-muted-foreground">{formatDate(o.createdAt)}</p>
                   </TableCell>
                   <TableCell className={cn(TD, "font-medium")}>{o.customerName}</TableCell>
-                  <TableCell className={cn(TD, "text-muted-foreground")}>{o.facilityCode}</TableCell>
+                  {FEATURES.stock ? <TableCell className={cn(TD, "text-muted-foreground")}>{o.facilityCode}</TableCell> : null}
                   <TableCell className={cn(TD, "num text-right")}>
                     {o.litres ? formatQty(o.litres, "L") : null}
                     {o.litres && o.units ? <br /> : null}

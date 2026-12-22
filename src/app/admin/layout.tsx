@@ -14,10 +14,10 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     { href: "/admin/receivables", label: "Receivables" },
     { href: "/admin/customers", label: "Customers" },
     { href: "/admin/products", label: "Products" },
-    { href: "/admin/facilities", label: "Facilities" },
+    ...(FEATURES.stock ? [{ href: "/admin/facilities", label: "Facilities" }] : []),
     ...(FEATURES.tanks ? [{ href: "/admin/tanks", label: "Tanks" }] : []),
     ...(FEATURES.production ? [{ href: "/admin/production", label: "Production" }] : []),
-    { href: "/admin/movements", label: "Movements" },
+    ...(FEATURES.stock ? [{ href: "/admin/movements", label: "Movements" }] : []),
     ...(user.profile.role === "owner" ? [{ href: "/admin/users", label: "Users" }] : []),
   ];
   return (

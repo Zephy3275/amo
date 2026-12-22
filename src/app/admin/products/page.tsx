@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { FilterBar, TableCard } from "@/components/table-card";
 import { requireRole } from "@/lib/auth";
 import { fetchProductStock, param } from "@/lib/data";
+import { FEATURES } from "@/lib/features";
 import { createClient } from "@/lib/db/server";
 import { formatDate, formatRate } from "@/lib/format";
 import { ProductsTable, type ProductTableRow } from "./products-table";
@@ -20,7 +21,7 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
   const db = await createClient();
   const [productsRes, stock, facilitiesRes, costs, rateRes] = await Promise.all([
     db.from("products").select("*").order("name_en"),
-    fetchProductStock(db),
+    FEATURES.stock ? fetchProductStock(db) : Promise.resolve({ total: new Map<string, number>(), byFacility: new Map<string, { facilityId: string; qty: number }[]>() }),
     db.from("facilities").select("id, code, name"),
     // Owner only. For anyone else RLS returns no rows, and we do not even ask.
     isOwner
@@ -113,7 +114,7 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
         <p className="mb-3 text-xs text-muted-foreground">Cost and margin are visible to you because you are the owner. Managers never receive these numbers.</p>
       ) : null}
       <TableCard>
-        <ProductsTable rows={rows} categories={categories} isOwner={isOwner} />
+        <ProductsTable rows={rows} categories={categories} isOwner={isOwner} showStock={FEATURES.stock} />
       </TableCard>
     </>
   );

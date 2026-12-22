@@ -71,6 +71,16 @@ export function formatQty(qty: number | null | undefined, unit: ProductUnit | nu
   return formatLitres(qty);
 }
 
+/** What was sold, litres and units apart (never added): ["10,000 L", "48 units"], ["48 units"], ["0 units"]. */
+export function soldParts(litres: number, units: number): string[] {
+  return [litres ? formatLitres(litres) : null, units || !litres ? formatQty(units, "unit") : null].filter((s): s is string => s !== null);
+}
+
+/** The same on one line: "10,000 L · 48 units". */
+export function formatSold(litres: number, units: number): string {
+  return soldParts(litres, units).join(" · ");
+}
+
 export function formatNumber(n: number | null | undefined): string {
   return n == null ? "—" : whole.format(Number(n));
 }
