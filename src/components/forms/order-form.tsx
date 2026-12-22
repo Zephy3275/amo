@@ -282,7 +282,8 @@ export function OrderForm({
                 >
                   <ProductThumb category={p.category} className="size-12" />
                   <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 text-sm font-semibold" lang={name === p.nameKm ? "km" : undefined}>
+                    {/* room for the "Added" badge, so it never covers the name */}
+                    <span className={cn("line-clamp-2 text-sm font-semibold", added && "pr-16")} lang={name === p.nameKm ? "km" : undefined}>
                       {name}
                     </span>
                     <span className="num block text-sm">
@@ -399,7 +400,7 @@ export function OrderForm({
       </section>
 
       <section className="grid gap-6 md:grid-cols-[1fr_320px]">
-        <div className="grid gap-4 rounded-2xl border bg-card p-6">
+        <div className="grid content-start gap-4 rounded-2xl border bg-card p-6">
           <Field label={tc("notes")} optional error={errors.notes?.message}>
             <Textarea {...form.register("notes")} rows={3} />
           </Field>

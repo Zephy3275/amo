@@ -16,6 +16,7 @@ import {
   formatRelative,
   formatSold,
   khDate,
+  soldParts,
   khDateOf,
   khDayStartISO,
   type ProductUnit,
@@ -99,7 +100,7 @@ export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean
         <StatCard
           tone="blue"
           label="Sold Today"
-          value={formatSold(today.litres, today.units)}
+          value={<StatValueLines lines={soldParts(today.litres, today.units)} />}
           caption={`${formatSold(weekLitres, weekUnits)} in the last 7 days`}
         />
         <StatCard

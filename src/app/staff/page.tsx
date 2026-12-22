@@ -10,7 +10,7 @@ import { TankCards } from "@/components/tank-cards";
 import { requireRole } from "@/lib/auth";
 import { fetchTankLevels, OPEN_STATUSES, toOrderBalance } from "@/lib/data";
 import { FEATURES } from "@/lib/features";
-import { formatLongDate, formatMoney, formatQty, formatSold, formatTime, khDayStartISO } from "@/lib/format";
+import { formatLongDate, formatMoney, formatQty, formatTime, khDayStartISO, soldParts } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
 import { stockByProduct } from "@/lib/stock";
 
@@ -82,7 +82,7 @@ export default async function StaffHome() {
       ) : null}
 
       <div className="mb-8 grid gap-4 sm:grid-cols-3">
-        <StatCard tone="blue" label={t("staff.soldToday")} value={formatSold(litres, units)} />
+        <StatCard tone="blue" label={t("staff.soldToday")} value={<StatValueLines lines={soldParts(litres, units)} />} />
         <StatCard label={t("staff.ordersToday")} value={today.length} />
         {sales ? (
           <StatCard
