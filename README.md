@@ -201,7 +201,8 @@ run `update public.app_settings set track_stock = true`. Run the click-through w
 4. **First owner + facility:** fill in `OWNER_EMAIL`, `OWNER_NAME`, `OWNER_PASSWORD` in `.env.prod.local`, run
    `node --env-file=.env.prod.local scripts/setup-production.mjs`, then delete the `OWNER_PASSWORD` line. It creates
    the one facility the app still needs behind the scenes (`HQ`, "AMO Head Office", also the default for owner and
-   manager orders), the owner's login, profile and Neon Auth admin role.
+   manager orders), a "Walk-in customer" (pinned first on the order screen), the owner's login, profile and Neon
+   Auth admin role.
 5. **Public sign-up off** on the `production` branch, then check that the owner's Users page still creates logins.
 6. **Vercel Production** variables switched to the `production` branch, with a new cookie secret
    (`Context/tools/deploy/copy-env.mjs vercel production`); Preview stays on `development`. The live address goes

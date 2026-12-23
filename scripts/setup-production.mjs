@@ -7,6 +7,7 @@
 // 1. AMO's one facility. The app hides facilities (Phase 7b), but orders and
 //    staff logins still need one. It also becomes the default facility for
 //    owner and manager orders (app_settings.default_facility_id).
+//    Also a "Walk-in customer", which the order screen pins at the top.
 // 2. The owner's login, created through Neon Auth's sign-up API (like the
 //    browser), her owner profile, and Neon Auth's own admin role, which the
 //    Users page needs to create staff logins.
@@ -112,6 +113,16 @@ try {
   console.log(madeDefault ? "  now the default for owner and manager orders" : "  (a default facility was already set)");
   const { rows: [settings] } = await db.query("select track_stock from public.app_settings");
   console.log(`  stock tracking: ${settings?.track_stock ? "ON (unexpected: PLAN2 Phase 7b keeps it off)" : "off, as planned"}`);
+
+  // The order screen pins any customer named "walk-in" at the top of the
+  // search (components/forms/customer-picker.tsx), as on the test site.
+  const { rows: walkIns } = await db.query("select name from public.customers where name ~* 'walk-?in'");
+  if (walkIns.length) {
+    console.log(`Customer: "${walkIns[0].name}" already exists`);
+  } else {
+    await db.query("insert into public.customers (name, phone, type, terms_days, notes) values ('Walk-in customer', null, 'retail', 0, 'Counter sales')");
+    console.log('Customer: created "Walk-in customer" (pinned first on the order screen; the owner may deactivate it)');
+  }
 
   // ---- 2. the owner's login, profile and Neon Auth admin role --------------
   console.log(`Owner login (Neon Auth, origin ${ORIGIN}):`);
