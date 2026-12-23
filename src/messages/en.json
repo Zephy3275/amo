@@ -129,7 +129,20 @@
     "added": "Added",
     "perLitre": "/ L",
     "perUnit": "/ unit",
-    "notStockedHere": "Not stocked here"
+    "notStockedHere": "Not stocked here",
+    "searchCustomers": "Search name, phone or area",
+    "noCustomerMatch": "No customer matches. Add a new one.",
+    "myCustomer": "Mine",
+    "newCustomer": "New customer",
+    "pack": "Sold as",
+    "singles": "Single pieces",
+    "boxOf": "Box of {n}",
+    "boxes": "Boxes",
+    "boxSizes": "Boxes of {sizes}",
+    "freeSample": "Free sample",
+    "price": "Price",
+    "listPrice": "List price {price}",
+    "priceChanges": "Price set on each order"
   },
   "payment": {
     "title": "Record payment",

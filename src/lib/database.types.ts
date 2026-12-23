@@ -88,6 +88,7 @@ export type Database = {
       customers: {
         Row: {
           active: boolean
+          area: string | null
           created_at: string
           credit_currency: Database["public"]["Enums"]["currency_code"]
           credit_limit: number
@@ -95,12 +96,14 @@ export type Database = {
           name: string
           notes: string | null
           phone: string | null
+          salesperson_id: string | null
           terms_days: number
           type: string
           user_id: string | null
         }
         Insert: {
           active?: boolean
+          area?: string | null
           created_at?: string
           credit_currency?: Database["public"]["Enums"]["currency_code"]
           credit_limit?: number
@@ -108,12 +111,14 @@ export type Database = {
           name: string
           notes?: string | null
           phone?: string | null
+          salesperson_id?: string | null
           terms_days?: number
           type?: string
           user_id?: string | null
         }
         Update: {
           active?: boolean
+          area?: string | null
           created_at?: string
           credit_currency?: Database["public"]["Enums"]["currency_code"]
           credit_limit?: number
@@ -121,11 +126,20 @@ export type Database = {
           name?: string
           notes?: string | null
           phone?: string | null
+          salesperson_id?: string | null
           terms_days?: number
           type?: string
           user_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "customers_salesperson_id_fkey"
+            columns: ["salesperson_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       exchange_rates: {
         Row: {
@@ -195,6 +209,9 @@ export type Database = {
           line_total: number | null
           order_id: string
           product_id: string
+          is_sample: boolean
+          pack_size: number
+          price_override: number | null
           qty: number
           tank_id: string | null
           unit_price: number
@@ -204,6 +221,9 @@ export type Database = {
           line_total?: never
           order_id: string
           product_id: string
+          is_sample?: boolean
+          pack_size?: number
+          price_override?: number | null
           qty: number
           tank_id?: string | null
           unit_price: number
@@ -213,6 +233,9 @@ export type Database = {
           line_total?: never
           order_id?: string
           product_id?: string
+          is_sample?: boolean
+          pack_size?: number
+          price_override?: number | null
           qty?: number
           tank_id?: string | null
           unit_price?: number
@@ -365,6 +388,41 @@ export type Database = {
           },
         ]
       }
+      product_boxes: {
+        Row: {
+          active: boolean
+          bottles: number
+          box_price: number | null
+          id: string
+          product_id: string
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          bottles: number
+          box_price?: number | null
+          id?: string
+          product_id: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          bottles?: number
+          box_price?: number | null
+          id?: string
+          product_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_boxes_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_costs: {
         Row: {
           cost_price: number
@@ -480,6 +538,8 @@ export type Database = {
           low_stock_at: number
           name_en: string
           name_km: string | null
+          pack_litres: number | null
+          price_varies: boolean
           sell_price: number
           sku: string
           unit: Database["public"]["Enums"]["product_unit"]
@@ -493,6 +553,8 @@ export type Database = {
           low_stock_at?: number
           name_en: string
           name_km?: string | null
+          pack_litres?: number | null
+          price_varies?: boolean
           sell_price: number
           sku: string
           unit: Database["public"]["Enums"]["product_unit"]
@@ -506,6 +568,8 @@ export type Database = {
           low_stock_at?: number
           name_en?: string
           name_km?: string | null
+          pack_litres?: number | null
+          price_varies?: boolean
           sell_price?: number
           sku?: string
           unit?: Database["public"]["Enums"]["product_unit"]
@@ -721,6 +785,8 @@ export type Database = {
           subtotal: number | null
           total: number | null
           units: number | null
+          boxes: number | null
+          samples: number | null
         }
         Relationships: []
       }

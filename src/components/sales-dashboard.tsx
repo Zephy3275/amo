@@ -31,7 +31,7 @@ import { ownerGrossProfit } from "@/lib/profit";
 export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean }) {
   const weekStart = khDayStartISO(6);
 
-  const [weekRes, openRes, draftsRes, recentRes, itemsRes, profit] = await Promise.all([
+  const [weekRes, openRes, draftsRes, recentRes, itemsRes, profit, samplesRes] = await Promise.all([
     db.from("order_balances").select("*").in("status", ["confirmed", "delivered"]).gte("confirmed_at", weekStart),
     db.from("order_balances").select("*").in("payment_status", [...OPEN_STATUSES]),
     db.from("order_balances").select("order_id").eq("status", "draft").limit(1000),
@@ -42,6 +42,12 @@ export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean
       .gte("ord.confirmed_at", weekStart)
       .in("ord.status", ["confirmed", "delivered"]),
     isOwner ? ownerGrossProfit(db, weekStart) : Promise.resolve(null),
+    db
+      .from("order_items")
+      .select("qty, pack_size, ord:orders!inner(confirmed_at, status, created_by)")
+      .eq("is_sample", true)
+      .gte("ord.confirmed_at", weekStart)
+      .in("ord.status", ["confirmed", "delivered"]),
   ]);
 
   // Orders confirmed per Cambodian day (cancelled ones drop out by status).
@@ -85,6 +91,18 @@ export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean
     top.set(item.product_id, row);
   }
   const topProducts = [...top.values()].sort((a, b) => b.lines - a.lines || a.name.localeCompare(b.name)).slice(0, 6);
+
+  // Free samples this week, in pieces, per salesperson (who created the order).
+  const samplesBy = new Map<string, number>();
+  for (const s of samplesRes.data ?? []) {
+    const who = s.ord?.created_by ?? "";
+    samplesBy.set(who, (samplesBy.get(who) ?? 0) + Number(s.qty) * s.pack_size);
+  }
+  const samplePieces = [...samplesBy.values()].reduce((a, b) => a + b, 0);
+  const { data: givers } = samplesBy.size
+    ? await db.from("profiles").select("id, full_name").in("id", [...samplesBy.keys()])
+    : { data: [] as { id: string; full_name: string }[] };
+  const giverName = new Map((givers ?? []).map((g) => [g.id, g.full_name]));
 
   return (
     <>
@@ -156,7 +174,7 @@ export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean
         </section>
       </div>
 
-      <div className={`mb-6 grid gap-6 ${profit ? "xl:grid-cols-[1fr_380px]" : ""}`}>
+      <div className="mb-6 grid gap-6 xl:grid-cols-[1fr_380px]">
         <section className="rounded-2xl border bg-card p-6">
           <h2 className="mb-4 font-semibold">Top Products · 7 Days</h2>
           {topProducts.length === 0 ? (
@@ -175,7 +193,34 @@ export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean
             </ul>
           )}
         </section>
-        {profit ? <GrossProfitCard profit={profit} /> : null}
+        <div className="space-y-6">
+          {profit ? <GrossProfitCard profit={profit} /> : null}
+          <section className="rounded-2xl border bg-card p-6">
+            <h2 className="mb-1 font-semibold">Free Samples · 7 Days</h2>
+            <p className="mb-3 text-sm text-muted-foreground">
+              {samplePieces ? `${formatQty(samplePieces, "unit")} given away` : "No samples given this week."}
+            </p>
+            {samplePieces ? (
+              <ul className="space-y-1.5 text-sm">
+                {[...samplesBy]
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([who, pieces]) => (
+                    <li key={who} className="flex justify-between gap-3">
+                      <span className="truncate">{giverName.get(who) ?? "—"}</span>
+                      <span className="num shrink-0 text-muted-foreground">{formatQty(pieces, "unit")}</span>
+                    </li>
+                  ))}
+              </ul>
+            ) : null}
+            {profit && (profit.samplesCost.KHR || profit.samplesCost.USD) ? (
+              <p className="mt-3 border-t pt-3 text-sm">
+                <span className="text-muted-foreground">Cost to you: </span>
+                <span className="num font-medium">{moneyLines(profit.samplesCost).join(" + ")}</span>
+                <span className="ml-1 text-xs text-muted-foreground">(owner only)</span>
+              </p>
+            ) : null}
+          </section>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

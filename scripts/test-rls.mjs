@@ -164,6 +164,25 @@ await check("sales", "order_facility_id() is the sales person's facility", async
 });
 await check("owner", "can change the settings (same values re-sent)", async () => (await rows(resend(owner))).length === 1);
 
+// Boxes and typed prices (Phase 7c). Nothing here can succeed: each write is refused.
+await check("anon", "cannot read box sizes", async () => refused(anon.from("product_boxes").select("id")));
+await check("sales", "reads box sizes", async () => (await sales.db.from("product_boxes").select("id")).error === null);
+await check("sales", "cannot add box sizes", async () => {
+  const [p] = await rows(sales.db.from("products").select("id").eq("unit", "unit").limit(1));
+  return Boolean((await sales.db.from("product_boxes").insert({ product_id: p.id, bottles: 999 })).error);
+});
+await check("sales", "cannot type a price on an order line", async () => {
+  const [c] = await rows(sales.db.from("customers").select("id").eq("active", true).limit(1));
+  const [p] = await rows(sales.db.from("products").select("id, currency").eq("unit", "unit").eq("active", true).limit(1));
+  const { error } = await sales.db.rpc("create_order", {
+    p_customer_id: c.id,
+    p_facility_id: null,
+    p_currency: p.currency,
+    p_items: [{ product_id: p.id, qty: 1, price: 0.01 }],
+  });
+  return Boolean(error);
+});
+
 await check("owner", "reads product_costs", async () => (await rows(owner.db.from("product_costs").select("id"))).length > 0);
 await check("owner", "tank levels add up to the ledger", async () => {
   const levels = await rows(owner.db.from("tank_levels").select("tank_id, volume_l"));

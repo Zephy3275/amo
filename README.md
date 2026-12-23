@@ -56,8 +56,9 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run db:migrate` | Applies pending `db/migrations/*.sql` (one transaction each, recorded in `public._migrations`). `-- --status` lists them |
 | `npm run db:seed` | Migrations + `db/seed.sql` (the catalogue, once). Needs `ALLOW_SEED=1` |
 | `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity. Needs `ALLOW_SEED=1`; safe to re-run |
+| `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often). Development only (`ALLOW_SEED=1`); safe to re-run |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
-| `npm run test:db` | Offline: migrations + seed + 152 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:db` | Offline: migrations + seed + 179 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
 
 A schema change is a new file in `db/migrations/` plus the matching change in `src/lib/database.types.ts` (kept by
 hand), then `npm run db:migrate` on `development`. Never edit a migration that has been applied.
@@ -76,9 +77,9 @@ hand), then `npm run db:migrate` on `development`. Never edit a migration that h
 | **Simplified for go-live** | Tanks and Production hidden by a switch (`src/lib/features.ts`; tanks keep working behind the scenes); order screen with a product picker (search, placeholder pictures, stock per facility); discounts for owner and manager only |
 | **Orders without stock** (PLAN2 7b) | Stock tracking off behind a database switch (`app_settings.track_stock`): confirming moves no stock and is never refused for stock. The order screen asks only customer, currency, products and quantities; the facility is filled in by the database and shown nowhere on orders or invoices. Dashboard from orders (sold today, drafts, orders per day, recent orders, top products). Movements and Facilities pages hidden |
 
-Next: PLAN2 Phase 7c (boxes of 6/8/24, barrel prices, free samples, customer search with "+ New customer", sales
-areas, items in the orders list), then the Neon `production` branch with real data (product photos when the owner has
-them). Not built yet: the customer portal (placeholder), online payments.
+| **Orders the way AMO sells** (PLAN2 7c) | Customer search with "+ New customer" on the order screen; products sold as single pieces or in boxes (box sizes with optional box prices); free samples on any line (price 0, counted apart, cost shown to the owner); "price changes often" products priced on each order by an owner or manager; customers with an area and a salesperson; the orders list shows what each order contained |
+
+Next: PLAN2 Phase 8, the Neon `production` branch with real data (product photos when the owner has them). Not built yet: the customer portal (placeholder), online payments.
 
 ## Hosting
 
@@ -159,6 +160,14 @@ The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app
     first active facility by code; RLS still keeps sales to their own facility. A database that already held stock
     movements kept tracking on when the migration ran; a new one starts with it off. Orders confirmed while tracking
     was off have no movements, so turning it on later starts from a stock count.
+
+13. **Boxes, samples, typed prices, sales areas** (PLAN2 Phase 7c, defaults from PLAN2 §9 where the owner hasn't
+    decided): an order line has `pack_size` (1, or one of the product's `product_boxes`), `is_sample` and, for a
+    `price_varies` product, `price_override` (owner or manager only). `unit_price` is still never sent by a client: the
+    trigger works it out per pack (box price, or the bottles at the bottle price, converted at the order's rate; the
+    typed price; 0 for a sample). `order_balances.units` counts pieces sold (samples apart); `boxes` and `samples`
+    are separate columns. A salesperson's new customers are theirs (`customers.salesperson_id`); everyone still sees
+    every customer and order.
 
 ## Switches
 

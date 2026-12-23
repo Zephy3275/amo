@@ -71,6 +71,12 @@ export function formatQty(qty: number | null | undefined, unit: ProductUnit | nu
   return formatLitres(qty);
 }
 
+/** A line's quantity: "3 boxes of 24 (72 units)", "48 units", "1,000 L". */
+export function formatLineQty(qty: number, unit: ProductUnit | null | undefined, packSize = 1): string {
+  if (packSize > 1) return `${whole.format(qty)} ${qty === 1 ? "box" : "boxes"} of ${packSize} (${formatQty(qty * packSize, "unit")})`;
+  return formatQty(qty, unit);
+}
+
 /** What was sold, litres and units apart (never added): ["10,000 L", "48 units"], ["48 units"], ["0 units"]. */
 export function soldParts(litres: number, units: number): string[] {
   return [litres ? formatLitres(litres) : null, units || !litres ? formatQty(units, "unit") : null].filter((s): s is string => s !== null);

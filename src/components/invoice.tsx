@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { BRAND } from "@/lib/brand";
 import { FEATURES } from "@/lib/features";
-import { formatDate, formatDateTime, formatMoney, formatQty, formatRate, formatUnitPrice, PAYMENT_METHOD_LABELS } from "@/lib/format";
+import { formatDate, formatDateTime, formatLineQty, formatMoney, formatRate, formatUnitPrice, PAYMENT_METHOD_LABELS } from "@/lib/format";
 import { conversionRate, type OrderBundle } from "@/lib/orders";
 
 /**
@@ -77,8 +77,13 @@ export function Invoice({ bundle, backHref }: { bundle: OrderBundle; backHref: s
                       {i.productNameKm}
                     </p>
                   ) : null}
+                  {i.isSample ? (
+                    <p className="text-xs font-semibold text-emerald-700">
+                      <span lang="km">គំរូឥតគិតថ្លៃ</span> / Free sample
+                    </p>
+                  ) : null}
                 </td>
-                <td className="num py-3 text-right">{formatQty(i.qty, i.unit)}</td>
+                <td className="num py-3 text-right">{formatLineQty(i.qty, i.unit, i.packSize)}</td>
                 <td className="num py-3 text-right">{formatUnitPrice(i.unitPrice, order.currency)}</td>
                 <td className="num py-3 text-right font-medium">{formatMoney(i.lineTotal, order.currency)}</td>
               </tr>

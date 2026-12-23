@@ -29,6 +29,15 @@ export const orderFormSchema = z.object({
         product_id: z.string().min(1, "Choose a product"),
         tank_id: z.string(),
         qty: qtyString,
+        /** "1" = single pieces, "24" = boxes of 24 (the product's box sizes). */
+        pack_size: z.string().transform((v) => Math.max(1, Number.parseInt(v || "1", 10) || 1)),
+        is_sample: z.boolean(),
+        /** Typed price per pack, only for "price changes often" products (owner and manager). */
+        price: z
+          .string()
+          .trim()
+          .refine((v) => v === "" || (Number.isFinite(parse(v)) && parse(v) > 0), "Must be greater than zero")
+          .transform((v) => (v === "" ? undefined : parse(v))),
       }),
     )
     .min(1, "Add at least one line")
@@ -52,6 +61,9 @@ export const orderSchema = z.object({
         product_id: id,
         tank_id: optionalId,
         qty: z.number().finite().positive("Quantity must be greater than zero"),
+        pack_size: z.number().int().min(1).default(1),
+        is_sample: z.boolean().default(false),
+        price: z.number().finite().positive().optional(),
       }),
     )
     .min(1, "Add at least one line")

@@ -2,15 +2,15 @@ import { OrderForm } from "@/components/forms/order-form";
 import { PageHeader } from "@/components/page-header";
 import { requireRole } from "@/lib/auth";
 import { FEATURES } from "@/lib/features";
-import { loadFormOptions } from "@/lib/options";
+import { loadFormOptions, loadSalespeople } from "@/lib/options";
 import { createClient } from "@/lib/db/server";
 
 export const metadata = { title: "New order" };
 
 export default async function NewOrderPage() {
-  await requireRole("owner", "manager");
+  const user = await requireRole("owner", "manager");
   const db = await createClient();
-  const opts = await loadFormOptions(db, { withCustomers: true, withStock: FEATURES.stock });
+  const [opts, salespeople] = await Promise.all([loadFormOptions(db, { withCustomers: true, withStock: FEATURES.stock }), loadSalespeople(db)]);
   return (
     <>
       <PageHeader
@@ -34,6 +34,8 @@ export default async function NewOrderPage() {
         showStock={FEATURES.stock}
         showTanks={FEATURES.tanks}
         canDiscount
+        salespeople={salespeople}
+        userId={user.id}
       />
     </>
   );

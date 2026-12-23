@@ -11,6 +11,10 @@ export type OrderItem = {
   productName: string;
   productNameKm: string | null;
   unit: "L" | "unit";
+  /** 1 = single pieces; 6, 24, ... = boxes of that many. */
+  packSize: number;
+  /** A free sample (price 0). */
+  isSample: boolean;
   /** The product's own currency; differs from the order's when the price was converted. */
   productCurrency: "KHR" | "USD" | null;
   tankCode: string | null;
@@ -51,7 +55,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
   const [itemsRes, paymentsRes, movesRes, creatorRes] = await Promise.all([
     db
       .from("order_items")
-      .select("id, qty, unit_price, line_total, product:products(name_en, name_km, unit, currency), tank:tanks(code)")
+      .select("id, qty, unit_price, line_total, pack_size, is_sample, product:products(name_en, name_km, unit, currency), tank:tanks(code)")
       .eq("order_id", id)
       .order("id"),
     db
@@ -74,7 +78,8 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
 
   return {
     order,
-    items: (itemsRes.data ?? []).map((i) => ({
+    // Free samples after the sold lines.
+    items: [...(itemsRes.data ?? [])].sort((a, b) => Number(a.is_sample) - Number(b.is_sample)).map((i) => ({
       id: i.id,
       qty: Number(i.qty),
       unitPrice: Number(i.unit_price),
@@ -82,6 +87,8 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
       productName: i.product?.name_en ?? "",
       productNameKm: i.product?.name_km ?? null,
       unit: i.product?.unit ?? "L",
+      packSize: i.pack_size,
+      isSample: i.is_sample,
       productCurrency: i.product?.currency ?? null,
       tankCode: i.tank?.code ?? null,
     })),

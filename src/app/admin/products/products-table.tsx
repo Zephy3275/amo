@@ -6,7 +6,7 @@ import { ProductArchiveButton, ProductDialog, type ProductRow } from "@/componen
 import { Pill } from "@/components/status-badges";
 import { EmptyState, TD, TH } from "@/components/table-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDate, formatMoney, formatPercent, formatQty } from "@/lib/format";
+import { formatDate, formatLitres, formatMoney, formatPercent, formatQty } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export type ProductTableRow = {
@@ -94,6 +94,19 @@ export function ProductsTable({
                       <p className="truncate text-[13px] text-muted-foreground" lang="km">
                         {p.nameKm ?? p.sku}
                       </p>
+                      {p.packLitres || p.boxes.length || p.priceVaries ? (
+                        <p className="truncate text-xs text-muted-foreground">
+                          {[
+                            p.packLitres ? `${formatLitres(p.packLitres)} each` : null,
+                            p.boxes.length
+                              ? `boxes of ${p.boxes.map((b) => (b.price != null ? `${b.bottles} (${formatMoney(b.price, p.currency)})` : b.bottles)).join(", ")}`
+                              : null,
+                            p.priceVaries ? "price changes often" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 </TableCell>

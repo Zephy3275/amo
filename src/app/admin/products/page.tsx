@@ -19,8 +19,9 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
   const category = param(sp.category);
 
   const db = await createClient();
-  const [productsRes, stock, facilitiesRes, costs, rateRes] = await Promise.all([
+  const [productsRes, boxesRes, stock, facilitiesRes, costs, rateRes] = await Promise.all([
     db.from("products").select("*").order("name_en"),
+    db.from("product_boxes").select("product_id, bottles, box_price").eq("active", true).order("bottles"),
     FEATURES.stock ? fetchProductStock(db) : Promise.resolve({ total: new Map<string, number>(), byFacility: new Map<string, { facilityId: string; qty: number }[]>() }),
     db.from("facilities").select("id, code, name"),
     // Owner only. For anyone else RLS returns no rows, and we do not even ask.
@@ -65,6 +66,11 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
       currency: p.currency,
       lowStockAt: Number(p.low_stock_at),
       active: p.active,
+      packLitres: p.pack_litres == null ? null : Number(p.pack_litres),
+      priceVaries: p.price_varies,
+      boxes: (boxesRes.data ?? [])
+        .filter((b) => b.product_id === p.id)
+        .map((b) => ({ bottles: b.bottles, price: b.box_price == null ? null : Number(b.box_price) })),
     },
     updatedAt: p.updated_at,
     stock: stock.total.get(p.id) ?? 0,
@@ -80,7 +86,7 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
     <>
       <PageHeader
         title="Products"
-        subtitle={`${all.length} products · ${bulk} bulk (per litre) · ${all.length - bulk} packaged`}
+        subtitle={`${all.length} products · ${all.length - bulk} by the piece · ${bulk} by the litre`}
         actions={<ProductDialog categories={categories} isOwner={isOwner} />}
       />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-sm">

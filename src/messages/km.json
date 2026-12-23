@@ -129,7 +129,20 @@
     "added": "បានបន្ថែម",
     "perLitre": "/ លីត្រ",
     "perUnit": "/ ឯកតា",
-    "notStockedHere": "មិនមាននៅទីតាំងនេះ"
+    "notStockedHere": "មិនមាននៅទីតាំងនេះ",
+    "searchCustomers": "ស្វែងរកឈ្មោះ លេខទូរស័ព្ទ ឬតំបន់",
+    "noCustomerMatch": "រកមិនឃើញអតិថិជនទេ។ សូមបន្ថែមអតិថិជនថ្មី។",
+    "myCustomer": "របស់ខ្ញុំ",
+    "newCustomer": "អតិថិជនថ្មី",
+    "pack": "លក់ជា",
+    "singles": "លក់រាយ",
+    "boxOf": "ប្រអប់ {n}",
+    "boxes": "ប្រអប់",
+    "boxSizes": "ប្រអប់ {sizes}",
+    "freeSample": "គំរូឥតគិតថ្លៃ",
+    "price": "តម្លៃ",
+    "listPrice": "តម្លៃក្នុងបញ្ជី {price}",
+    "priceChanges": "កំណត់តម្លៃនៅពេលបញ្ជាទិញនីមួយៗ"
   },
   "payment": {
     "title": "កត់ត្រាការបង់ប្រាក់",
