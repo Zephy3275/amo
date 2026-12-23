@@ -58,7 +58,8 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity. Needs `ALLOW_SEED=1`; safe to re-run |
 | `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often). Development only (`ALLOW_SEED=1`); safe to re-run |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
-| `npm run test:db` | Offline: migrations + seed + 179 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:db` | Offline: migrations + seed + 190 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `node --env-file=.env.prod.local scripts/setup-production.mjs` | Production only, once (see "Going live"): the one facility, the owner's login and profile, her Neon Auth admin role. Refuses demo data, mixed-up settings and `ALLOW_SEED`; safe to re-run |
 
 A schema change is a new file in `db/migrations/` plus the matching change in `src/lib/database.types.ts` (kept by
 hand), then `npm run db:migrate` on `development`. Never edit a migration that has been applied.
@@ -168,6 +169,11 @@ The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app
     typed price; 0 for a sample). `order_balances.units` counts pieces sold (samples apart); `boxes` and `samples`
     are separate columns. A salesperson's new customers are theirs (`customers.salesperson_id`); everyone still sees
     every customer and order.
+14. **Order numbers without gaps** (PLAN2 Phase 8, Zeph 23 Dec 2026). The order code is also the invoice number. It
+    comes from a counter row (`public.doc_counters`, no client access) that `orders_before_insert()` moves inside the
+    order's own transaction, so an order that fails to save gives its number back: numbers run 1, 2, 3 with no gaps.
+    Drafts get their number when saved; cancelled orders keep theirs. The counter runs on across years
+    (ORD-2027-00118 can follow ORD-2026-00117), as the old sequence did; `order_code_seq` is unused since then.
 
 ## Switches
 
@@ -183,16 +189,26 @@ The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app
 `FEATURES.stock` to true (and `FEATURES.tanks` while setting up tanks for anything sold by the litre), and as the owner
 run `update public.app_settings set track_stock = true`. Run the click-through with `STOCK=1` afterwards.
 
-## Before real use
+## Going live (PLAN2 Phase 8)
 
-- Neon `production` branch: Auth + Data API set up like `development`, `npm run db:migrate` only (no seed, no test
-  users), the site's address added under Settings → Better Auth → Domains, the first owner account created and made
-  a Neon Auth admin, **public sign-up disabled**.
-- Vercel's **Production** variables switched to the `production` branch (with a new cookie secret); Preview stays on
-  `development`.
-- One active facility (orders and staff logins still need one; the Facilities page is hidden, so create it with a
-  script or switch `FEATURES.stock` on for the set-up). No tanks while stock tracking is off.
-- Different `NEON_AUTH_COOKIE_SECRET` per environment; secrets only in the host's dashboard and `.env.local`.
-- Neon Launch plan (longer restore history) plus a scheduled backup; Vercel Pro (Hobby is non-commercial only).
-- The demo logins are listed on the login page in development only (or when `NEXT_PUBLIC_SHOW_DEMO_LOGINS=true`;
-  don't set that on a site anyone can reach).
+1. **Neon `production` branch:** Neon Auth on (e-mail + password), Data API on with **Use Neon Auth** ticked and
+   **Grant public schema access** unticked, exactly like `development`.
+2. **Its settings go in `.env.prod.local`** (git-ignored; never commit it). Not `.env.production.local`: Next.js loads
+   that name by itself on every `next build` / `next start`, ahead of `.env.local`, so local builds and tests would
+   talk to the real database. Next.js never loads `.env.prod.local`. Never put `ALLOW_SEED` in it.
+3. **Schema only:** `node --env-file=.env.prod.local scripts/migrate.mjs`. Never `db:seed`, `seed` or `seed:amo-demo`
+   there (they read `.env.local` anyway, and need `ALLOW_SEED=1`).
+4. **First owner + facility:** fill in `OWNER_EMAIL`, `OWNER_NAME`, `OWNER_PASSWORD` in `.env.prod.local`, run
+   `node --env-file=.env.prod.local scripts/setup-production.mjs`, then delete the `OWNER_PASSWORD` line. It creates
+   the one facility the app still needs behind the scenes (`HQ`, "AMO Head Office", also the default for owner and
+   manager orders), the owner's login, profile and Neon Auth admin role.
+5. **Public sign-up off** on the `production` branch, then check that the owner's Users page still creates logins.
+6. **Vercel Production** variables switched to the `production` branch, with a new cookie secret
+   (`Context/tools/deploy/copy-env.mjs vercel production`); Preview stays on `development`. The live address goes
+   under the `production` branch's **Settings → Better Auth → Domains**.
+7. The owner sets the exchange rate first, then adds products, customers and staff logins in the app.
+
+Also: a different `NEON_AUTH_COOKIE_SECRET` per environment, secrets only in the host's dashboard and the env files; a
+scheduled backup; Vercel Pro and Neon Launch (Hobby is non-commercial only; who pays is still open). The demo logins
+are listed on the login page in development only (or when `NEXT_PUBLIC_SHOW_DEMO_LOGINS=true`; don't set that on a
+site anyone can reach).
