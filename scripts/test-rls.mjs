@@ -183,6 +183,15 @@ await check("sales", "cannot type a price on an order line", async () => {
   return Boolean(error);
 });
 
+// The order counter (Phase 8, no gaps) is for the database only. The write
+// sends just a timestamp, so even a broken rule could not reset the numbers.
+await check("anon", "cannot read the order counter", async () => refused(anon.from("doc_counters").select("name")));
+await check("sales", "cannot read the order counter", async () => refused(sales.db.from("doc_counters").select("name")));
+await check("owner", "cannot read or change the order counter", async () =>
+  (await refused(owner.db.from("doc_counters").select("name"))) &&
+  (await refused(owner.db.from("doc_counters").update({ updated_at: new Date().toISOString() }).eq("name", "order").select("name"))),
+);
+
 await check("owner", "reads product_costs", async () => (await rows(owner.db.from("product_costs").select("id"))).length > 0);
 await check("owner", "tank levels add up to the ledger", async () => {
   const levels = await rows(owner.db.from("tank_levels").select("tank_id, volume_l"));

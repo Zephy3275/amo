@@ -610,5 +610,53 @@ await asAnon(async () => {
   ok(!!(await fails(`select * from public.product_boxes`)), "anonymous cannot read box sizes");
 });
 
+// ---------------------------------------------------------------- order numbers without gaps (Phase 8)
+console.log("\nORDER NUMBERS");
+const counterNow = async () => Number((await db.query(`select last_value from public.doc_counters where name = 'order'`)).rows[0].last_value);
+const codeOf = async (id) => (await db.query(`select code from public.orders where id = $1`, [id])).rows[0].code;
+{
+  const c0 = await counterNow();
+  await as(users.sales, async () => {
+    const msg = await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p7.oil, qty: 1 }, { product_id: p7.oil, qty: 1, pack_size: 12 }])]);
+    ok(!!msg, "an order refused at its second line (no box of 12) is not saved", msg);
+  });
+  ok((await counterNow()) === c0, "... and it uses up no number");
+
+  await db.query(`update public.products set active = false where id = $1`, [p7.gear]); // archived a moment before
+  await as(users.sales, async () => {
+    const msg = await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p7.gear, qty: 1 }])]);
+    ok(/Product is not available/.test(msg || ""), "an order for a product archived a moment before is refused", msg);
+  });
+  await db.query(`update public.products set active = true where id = $1`, [p7.gear]);
+  const gone = (await db.query(`insert into public.customers (name, type, active) values ('QA Gone Shop', 'retail', false) returning id`)).rows[0].id;
+  await as(users.sales, async () => {
+    ok(!!(await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [gone, JSON.stringify([{ product_id: p7.oil, qty: 1 }])])), "an order for an inactive customer is refused");
+  });
+  ok((await counterNow()) === c0, "neither refusal uses up a number");
+
+  let next;
+  await as(users.sales, async () => { next = (await order7("USD", [{ product_id: p7.oil, qty: 1 }])).rows[0].id; });
+  const code = await codeOf(next);
+  ok(code === `ORD-${code.slice(4, 8)}-${String(c0 + 1).padStart(5, "0")}`, `the next saved order takes the very next number (${code})`);
+
+  const nos = (await db.query(`select (substring(code from '(\\d+)$'))::bigint as n from public.orders order by 1`)).rows.map((r) => Number(r.n));
+  const gaps = nos.filter((n, i) => n !== i + 1);
+  ok(gaps.length === 0, `all ${nos.length} orders of this run, cancelled ones included, are numbered 1 to ${nos.length}: no gaps after every refused order above`, `first out of place: ${gaps.slice(0, 5)}`);
+}
+await as(users.owner, async () => {
+  ok(!!(await fails(`select * from public.doc_counters`)), "no login, not even the owner's, can read the order counter");
+  ok(!!(await fails(`update public.doc_counters set last_value = 0`)), "... or change it");
+});
+await asAnon(async () => {
+  ok(!!(await fails(`select * from public.doc_counters`)), "anonymous cannot read the order counter");
+});
+await db.query(`update public.doc_counters set last_value = 99999 where name = 'order'`);
+{
+  let id;
+  await as(users.sales, async () => { id = (await order7("USD", [{ product_id: p7.oil, qty: 1 }])).rows[0].id; });
+  const code = await codeOf(id);
+  ok(/^ORD-\d{4}-100000$/.test(code), `order 100,000 gets six digits instead of being cut to five (${code})`);
+}
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);
