@@ -75,7 +75,13 @@ export function CreateUserDialog({ facilities, enabled }: { facilities: Facility
               <Input name="password" type="text" minLength={8} required autoComplete="new-password" />
             </Field>
           </div>
-          <RoleAndFacility facilities={facilities} defaultRole="staff_sales" err={err} />
+          {/* One facility (production, while facilities are hidden): picked already. */}
+          <RoleAndFacility
+            facilities={facilities}
+            defaultRole="staff_sales"
+            defaultFacilityId={facilities.length === 1 ? facilities[0].id : null}
+            err={err}
+          />
         </>
       )}
     </FormDialog>
