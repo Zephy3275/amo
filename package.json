@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "seed": "node --env-file=.env.local scripts/seed.mjs",
+    "seed:amo-demo": "node --env-file=.env.local scripts/seed-amo-demo.mjs",
     "test:rls": "node --env-file=.env.local scripts/test-rls.mjs",
     "test:db": "node scripts/test-db.mjs",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",

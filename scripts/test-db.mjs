@@ -520,5 +520,95 @@ await asAnon(async () => {
   ok(!!(await fails(`select public.order_facility_id()`)), "anonymous cannot call order_facility_id()");
 });
 
+// ---------------------------------------------------------------- packs, samples, prices, areas (Phase 7c)
+console.log("\nPACKS, SAMPLES, PRICES, AREAS");
+const p7 = (await db.query(`
+  select (select id from public.products where sku = 'EO-5W30-1L') as oil,
+         (select id from public.products where sku = 'GO-75W90-1L') as gear,
+         (select id from public.products where sku = 'DSL') as dsl,
+         (select id from public.customers where name = 'Angkor Petro Station') as cust`)).rows[0];
+const lineOf = async (orderId) =>
+  (await db.query(`select pack_size, is_sample, unit_price::float as up, line_total::float as lt from public.order_items where order_id = $1 order by id`, [orderId])).rows;
+const order7 = (currency, items, confirm = false) =>
+  db.query(`select public.create_order($1, null, $2, $3::jsonb, 0, null, $4) as id`, [p7.cust, currency, JSON.stringify(items), confirm]);
+
+await as(users.sales, async () => {
+  ok(!!(await fails(`insert into public.product_boxes (product_id, bottles, box_price) values ($1, 24, 160)`, [p7.oil])), "sales cannot add box sizes");
+});
+await as(users.owner, async () => {
+  await db.query(`insert into public.product_boxes (product_id, bottles, box_price) values ($1, 24, 160), ($1, 6, null)`, [p7.oil]);
+  ok(await count(`select count(*) n from public.product_boxes where product_id = $1 and active`, [p7.oil]) === 2, "owner adds boxes of 24 ($160) and of 6 (no box price)");
+  ok(!!(await fails(`insert into public.product_boxes (product_id, bottles) values ($1, 12)`, [p7.dsl])), "a product sold by the litre has no boxes");
+  ok(!!(await fails(`delete from public.product_boxes where product_id = $1`, [p7.oil])), "box sizes are never deleted (deactivated instead)");
+  await db.query(`update public.products set price_varies = true where id = $1`, [p7.gear]);
+});
+
+let salesPriced;
+await as(users.sales, async () => {
+  const id = (await order7("USD", [
+    { product_id: p7.oil, qty: 2, pack_size: 24 },
+    { product_id: p7.oil, qty: 1, pack_size: 6 },
+    { product_id: p7.oil, qty: 3 },
+    { product_id: p7.oil, qty: 1, is_sample: true },
+  ])).rows[0].id;
+  const lines7 = await lineOf(id); // ids are random: find each line by what it is
+  const box24 = lines7.find((l) => l.pack_size === 24);
+  const box6 = lines7.find((l) => l.pack_size === 6);
+  const single = lines7.find((l) => l.pack_size === 1 && !l.is_sample);
+  const sample = lines7.find((l) => l.is_sample);
+  ok(box24.up === 160 && box24.lt === 320, "a box of 24 takes the box price ($160 each)", JSON.stringify(box24));
+  ok(box6.up === 45, "a box of 6 without a box price is 6 bottles at the bottle price ($45)", JSON.stringify(box6));
+  ok(single.up === 7.5 && single.pack_size === 1, "single bottles keep the bottle price", JSON.stringify(single));
+  ok(sample.up === 0 && sample.lt === 0 && sample.is_sample, "sales gives a free sample: price 0", JSON.stringify(sample));
+  const b = (await db.query(`select total::float t, units::float u, boxes::float bx, samples::float s from public.order_balances where order_id = $1`, [id])).rows[0];
+  ok(b.t === 387.5 && b.u === 57 && b.bx === 3 && b.s === 1, "order: $387.50; 57 bottles sold (the sample apart), 3 boxes, 1 sample", JSON.stringify(b));
+  const k = (await order7("KHR", [{ product_id: p7.oil, qty: 1, pack_size: 24 }])).rows[0].id;
+  ok((await lineOf(k))[0].up === 640000, "a box price converts at the order's rate ($160 -> ៛640,000)");
+  const one = (await order7("USD", [{ product_id: p7.oil, qty: 1 }])).rows[0].id;
+  await db.query(`update public.order_items set pack_size = 24 where order_id = $1`, [one]);
+  ok((await lineOf(one))[0].up === 160, "changing a draft line to a box re-prices it");
+  ok(!!(await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p7.oil, qty: 1, pack_size: 12 }])])), "a box size the product isn't sold in is refused");
+  ok(!!(await fails(`select public.create_order($1, null, 'KHR', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p7.dsl, qty: 100, pack_size: 2 }])])), "a litre product can't be sold in boxes");
+  const msg = await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p7.gear, qty: 1, price: 9.99 }])]);
+  ok(/Only an owner or manager can set the price/.test(msg || ""), "sales cannot type a price, even for a 'price changes often' product", msg);
+  ok(!!(await fails(`insert into public.order_items (order_id, product_id, qty, unit_price) values ($1, $2, 1, 1)`, [one, p7.oil])), "a client can never send unit_price");
+  salesPriced = (await order7("USD", [{ product_id: p7.gear, qty: 2 }])).rows[0].id;
+  ok((await lineOf(salesPriced))[0].up === 6, "a 'price changes often' product starts at its list price ($6.00)");
+});
+await as(users.manager, async () => {
+  const id = (await order7("USD", [{ product_id: p7.gear, qty: 2, price: 9.99 }])).rows[0].id;
+  ok((await lineOf(id))[0].up === 9.99, "manager types today's price ($9.99) for a 'price changes often' product");
+  ok(!!(await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p7.oil, qty: 1, price: 1 }])])), "a typed price is refused for a product with a fixed list price");
+  await db.query(`update public.order_items set price_override = 8.5 where order_id = $1`, [salesPriced]);
+  ok((await lineOf(salesPriced))[0].up === 8.5, "manager re-prices a sales draft");
+});
+await as(users.sales, async () => {
+  await db.query(`update public.order_items set qty = 3 where order_id = $1`, [salesPriced]);
+  const l = (await lineOf(salesPriced))[0];
+  ok(l.up === 8.5 && l.lt === 25.5, "sales still changes the quantity of a manager-priced line (price kept)", JSON.stringify(l));
+});
+await db.exec(`update public.app_settings set track_stock = true`);
+await as(users.sales, async () => {
+  const before = await packagedAt("EO-5W30-1L", "PP-REF");
+  await order7("USD", [{ product_id: p7.oil, qty: 1, pack_size: 6 }], true);
+  ok((await packagedAt("EO-5W30-1L", "PP-REF")) === before - 6, "with stock tracked, a box of 6 takes 6 bottles out", `${before} -> ${await packagedAt("EO-5W30-1L", "PP-REF")}`);
+});
+await db.exec(`update public.app_settings set track_stock = false`);
+
+await as(users.sales, async () => {
+  const c = (await db.query(`insert into public.customers (name, type, area) values ('QA Area Shop', 'retail', 'Takeo') returning salesperson_id, area`)).rows[0];
+  ok(c.salesperson_id === users.sales && c.area === "Takeo", "a customer added by a salesperson is theirs (area kept)", JSON.stringify(c));
+  ok(!!(await fails(`insert into public.customers (name, type, salesperson_id) values ('QA Other Shop', 'retail', $1)`, [users.manager])), "a salesperson cannot give a new customer to someone else");
+  ok(!!(await fails(`update public.customers set salesperson_id = $1 where name = 'QA Area Shop'`, [users.manager])), "a salesperson cannot hand a customer to someone else");
+});
+await as(users.owner, async () => {
+  await db.query(`update public.customers set salesperson_id = $1 where name = 'QA Area Shop'`, [users.manager]);
+  ok((await db.query(`select salesperson_id from public.customers where name = 'QA Area Shop'`)).rows[0].salesperson_id === users.manager, "the owner gives the customer to another salesperson");
+  ok(!!(await fails(`update public.customers set salesperson_id = $1 where name = 'QA Area Shop'`, [users.ops])), "only owners, managers and salespeople look after customers");
+});
+await asAnon(async () => {
+  ok(!!(await fails(`select * from public.product_boxes`)), "anonymous cannot read box sizes");
+});
+
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);
