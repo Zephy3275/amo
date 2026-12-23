@@ -6,7 +6,7 @@ facilities are switched off for now (see "Switches" below). One Next.js app with
 `/staff` (sales, plant/warehouse), **Customer** `/portal` (placeholder). English + Khmer, KHR + USD.
 
 Database, login and data access run on **Neon** (Postgres + Neon Auth + Neon Data API). There is no local database
-and no Docker: development uses the Neon branch `development`, the live site will use the branch `production`.
+and no Docker: development and the test site use the Neon branch `development`, the live site uses `production`.
 Prototype screenshots: [`docs/reference/`](docs/reference/). The plans and handoff notes are kept outside this repo.
 
 ---
@@ -36,6 +36,8 @@ The running app needs only `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` and `
 never `NEXT_PUBLIC_`); the `DATABASE_URL`s are for the scripts.
 
 ### Test users (password `Amo-demo-2026`)
+
+On your PC and on the test site only (Neon `development`); they don't exist on the live site.
 
 | E-mail | Role | Lands on |
 | --- | --- | --- |
@@ -84,8 +86,14 @@ Next: PLAN2 Phase 8, the Neon `production` branch with real data (product photos
 
 ## Hosting
 
-The test site runs on **Vercel**: project `amo-ops`, <https://amo-ops.vercel.app>, deployed from `main` on every push
-(other branches get preview deployments). It uses the Neon `development` branch, so it shows the demo data.
+Two **Vercel** projects deploy `main` on every push (other branches get preview deployments):
+
+| Site | Vercel project | Neon branch | Who signs in |
+| --- | --- | --- | --- |
+| **Live site** <https://amo-ops.vercel.app> | `amo-ops` (Production variables → `production`; Preview variables → `development`) | `production`: the real data | The owner and the staff logins she creates |
+| **Test site** <https://amo-test-theta.vercel.app> | `amo-test` | `development`: the demo data | The test users below |
+
+Since 24 Dec 2026 (PLAN2 Phase 8). Try changes and run the click-through on the test site, never on the live site.
 
 - `vercel.json` pins the functions to **Singapore (`sin1`)**, next to the Neon database. Without it Vercel uses
   Washington, D.C., and every page waits on round trips across the Pacific.
