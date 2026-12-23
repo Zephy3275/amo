@@ -9,6 +9,7 @@ import { requireRole } from "@/lib/auth";
 import { OPEN_STATUSES, param, toOrderBalance } from "@/lib/data";
 import { CUSTOMER_TYPE_LABELS } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
+import { loadSalespeople } from "@/lib/options";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Customers" };
@@ -18,25 +19,36 @@ export default async function CustomersPage(props: PageProps<"/admin/customers">
   const sp = await props.searchParams;
   const q = param(sp.q).toLowerCase();
   const type = param(sp.type);
+  const person = param(sp.salesperson);
 
   const db = await createClient();
-  const [customersRes, ordersRes] = await Promise.all([
+  const [customersRes, ordersRes, salespeople] = await Promise.all([
     db.from("customers").select("*").order("name"),
     db.from("order_balances").select("*").in("status", ["confirmed", "delivered"]),
+    loadSalespeople(db),
   ]);
+  const nameOf = new Map(salespeople.map((s) => [s.id, s.name]));
   if (customersRes.error) throw new Error(customersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);
 
   const customers = (customersRes.data ?? []).filter(
-    (c) => (!type || c.type === type) && (!q || [c.name, c.phone ?? "", c.notes ?? ""].some((s) => s.toLowerCase().includes(q))),
+    (c) =>
+      (!type || c.type === type) &&
+      (!person || (person === "none" ? !c.salesperson_id : c.salesperson_id === person)) &&
+      (!q || [c.name, c.phone ?? "", c.notes ?? "", c.area ?? ""].some((s) => s.toLowerCase().includes(q))),
   );
 
   return (
     <>
-      <PageHeader title="Customers" subtitle={`${customersRes.data?.length ?? 0} customers`} actions={<CustomerDialog />} />
+      <PageHeader title="Customers" subtitle={`${customersRes.data?.length ?? 0} customers`} actions={<CustomerDialog salespeople={salespeople} existing={customersRes.data ?? []} />} />
       <FilterBar>
-        <SearchInput placeholder="Search by name, phone or notes…" className="flex-1" />
+        <SearchInput placeholder="Search by name, phone, area or notes…" className="flex-1" />
         <FilterSelect param="type" allLabel="All types" options={Object.entries(CUSTOMER_TYPE_LABELS).map(([value, label]) => ({ value, label }))} />
+        <FilterSelect
+          param="salesperson"
+          allLabel="All salespeople"
+          options={[...salespeople.map((s) => ({ value: s.id, label: s.name })), { value: "none", label: "No salesperson" }]}
+        />
         <span className="shrink-0 text-sm text-muted-foreground">{customers.length} results</span>
       </FilterBar>
       <TableCard>
@@ -49,6 +61,7 @@ export default async function CustomersPage(props: PageProps<"/admin/customers">
                 <TableHead className={TH}>Customer</TableHead>
                 <TableHead className={TH}>Type</TableHead>
                 <TableHead className={TH}>Phone</TableHead>
+                <TableHead className={TH}>Area · Salesperson</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Terms</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Orders</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Unpaid balance</TableHead>
@@ -74,6 +87,10 @@ export default async function CustomersPage(props: PageProps<"/admin/customers">
                       </Pill>
                     </TableCell>
                     <TableCell className={cn(TD, "font-mono text-[13px]")}>{c.phone ?? "—"}</TableCell>
+                    <TableCell className={TD}>
+                      <p className="text-sm">{c.area ?? "—"}</p>
+                      <p className="text-xs text-muted-foreground">{c.salesperson_id ? (nameOf.get(c.salesperson_id) ?? "—") : "No salesperson"}</p>
+                    </TableCell>
                     <TableCell className={cn(TD, "num text-right")}>{c.terms_days ? `${c.terms_days} days` : "On confirmation"}</TableCell>
                     <TableCell className={cn(TD, "num text-right")}>{mine.length}</TableCell>
                     <TableCell className={cn(TD, "text-right", overdue && "font-semibold text-red-600")}>
@@ -85,7 +102,19 @@ export default async function CustomersPage(props: PageProps<"/admin/customers">
                     </TableCell>
                     <TableCell className={cn(TD, "text-right")}>
                       <CustomerDialog
-                        customer={{ id: c.id, name: c.name, phone: c.phone, type: c.type, termsDays: c.terms_days, notes: c.notes, active: c.active }}
+                        salespeople={salespeople}
+                        existing={customersRes.data ?? []}
+                        customer={{
+                          id: c.id,
+                          name: c.name,
+                          phone: c.phone,
+                          type: c.type,
+                          termsDays: c.terms_days,
+                          notes: c.notes,
+                          active: c.active,
+                          area: c.area,
+                          salespersonId: c.salesperson_id,
+                        }}
                       />
                     </TableCell>
                   </TableRow>

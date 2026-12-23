@@ -38,6 +38,34 @@ export const productSchema = z.object({
   active: checkbox,
   // Owner only. Ignored (and unreadable) for everyone else.
   cost_price: optionalNonNegativeNumber("Cost price"),
+  /** Litres in one piece (a 0.8 L bottle, a 200 L barrel), for reports. */
+  pack_litres: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : Number(String(v).replace(/,/g, ""))),
+    z.number().finite("Litres must be a number").positive("Litres must be greater than zero").max(100000).optional(),
+  ),
+  /** "Price changes often": an owner or manager may set the price on each order (e.g. barrels). */
+  price_varies: checkbox,
+  /** Box sizes, sent by the form as JSON: [{ bottles: 24, price: 90 }, { bottles: 6, price: null }]. */
+  boxes: z.preprocess(
+    (v) => {
+      if (typeof v !== "string" || v.trim() === "") return [];
+      try {
+        return JSON.parse(v);
+      } catch {
+        return null;
+      }
+    },
+    z
+      .array(
+        z.object({
+          bottles: z.number({ error: "Bottles per box must be a number" }).int("Whole bottles only").min(2, "A box holds at least 2").max(1000),
+          price: z.number().finite().min(0, "The box price cannot be negative").nullable(),
+        }),
+        { error: "Check the box sizes" },
+      )
+      .max(10, "At most 10 box sizes")
+      .refine((boxes) => new Set(boxes.map((b) => b.bottles)).size === boxes.length, "Each box size only once"),
+  ),
 });
 
 export const tankSchema = z
@@ -67,6 +95,10 @@ export const customerSchema = z.object({
   ),
   notes: optionalText(500),
   active: checkbox,
+  /** Sales area, e.g. a district or market. */
+  area: optionalText(120),
+  /** Who looks after the customer; a salesperson's own new customers are theirs (database rule). */
+  salesperson_id: optionalId,
 });
 
 export type FacilityInput = z.infer<typeof facilitySchema>;

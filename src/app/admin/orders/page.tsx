@@ -9,8 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requireRole } from "@/lib/auth";
 import { param, searchTerm, toOrderBalance } from "@/lib/data";
 import { FEATURES } from "@/lib/features";
-import { formatDate, formatMoney, formatQty, formatSold } from "@/lib/format";
-import { createClient } from "@/lib/db/server";
+import { type DB, createClient } from "@/lib/db/server";
+import { formatDate, formatMoney, formatNumber, formatSold } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Orders" };
@@ -28,11 +28,21 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   let query = db.from("order_balances").select("*").order("created_at", { ascending: false }).limit(300);
   if ((STATUSES as readonly string[]).includes(status)) query = query.eq("status", status as (typeof STATUSES)[number]);
   if (facility) query = query.eq("facility_code", facility);
-  if (q) query = query.or(`code.ilike.*${q}*,customer_name.ilike.*${q}*`);
+  if (q) {
+    // The search also finds orders by what they contain ("10W-40", "5L", a SKU).
+    const { data: matching } = await db.from("products").select("id").or(`name_en.ilike.*${q}*,name_km.ilike.*${q}*,sku.ilike.*${q}*`).limit(50);
+    const productIds = (matching ?? []).map((p) => p.id);
+    const { data: withProduct } = productIds.length
+      ? await db.from("order_items").select("order_id").in("product_id", productIds).limit(150)
+      : { data: [] as { order_id: string }[] };
+    const ids = [...new Set((withProduct ?? []).map((r) => r.order_id))];
+    query = query.or([`code.ilike.*${q}*`, `customer_name.ilike.*${q}*`, ...(ids.length ? [`order_id.in.(${ids.join(",")})`] : [])].join(","));
+  }
 
   const [ordersRes, facilitiesRes] = await Promise.all([query, db.from("facilities").select("code, name").order("code")]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);
+  const items = await orderItemsSummary(db, orders.map((o) => o.id));
   const sold = orders.filter((o) => o.status !== "cancelled" && o.status !== "draft");
   const litres = sold.reduce((s, o) => s + o.litres, 0);
   const units = sold.reduce((s, o) => s + o.units, 0);
@@ -74,7 +84,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                 <TableHead className={TH}>Order</TableHead>
                 <TableHead className={TH}>Customer</TableHead>
                 {FEATURES.stock ? <TableHead className={TH}>Facility</TableHead> : null}
-                <TableHead className={cn(TH, "text-right")}>Quantity</TableHead>
+                <TableHead className={TH}>Items</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Total</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Balance</TableHead>
                 <TableHead className={TH}>Payment</TableHead>
@@ -92,10 +102,15 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                   </TableCell>
                   <TableCell className={cn(TD, "font-medium")}>{o.customerName}</TableCell>
                   {FEATURES.stock ? <TableCell className={cn(TD, "text-muted-foreground")}>{o.facilityCode}</TableCell> : null}
-                  <TableCell className={cn(TD, "num text-right")}>
-                    {o.litres ? formatQty(o.litres, "L") : null}
-                    {o.litres && o.units ? <br /> : null}
-                    {o.units ? formatQty(o.units, "unit") : null}
+                  <TableCell className={cn(TD, "max-w-72 text-[13px]")}>
+                    {(items.get(o.id) ?? []).slice(0, 2).map((line, i) => (
+                      <p key={i} className="truncate" title={line}>
+                        {line}
+                      </p>
+                    ))}
+                    {(items.get(o.id)?.length ?? 0) > 2 ? (
+                      <p className="text-xs text-muted-foreground">+{(items.get(o.id)?.length ?? 0) - 2} more</p>
+                    ) : null}
                   </TableCell>
                   <TableCell className={cn(TD, "num text-right font-medium")}>{formatMoney(o.total, o.currency)}</TableCell>
                   <TableCell className={cn(TD, "num text-right", o.paymentStatus === "overdue" && "font-semibold text-red-600")}>
@@ -115,4 +130,30 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
       </TableCard>
     </>
   );
+}
+
+/** What each order contained, one short line per order line ("3 × AMO 10W-40 1L (box of 24)"); samples last. */
+async function orderItemsSummary(db: DB, orderIds: string[]): Promise<Map<string, string[]>> {
+  const chunks: string[][] = [];
+  for (let i = 0; i < orderIds.length; i += 100) chunks.push(orderIds.slice(i, i + 100));
+  const results = await Promise.all(
+    chunks.map((ids) => db.from("order_items").select("order_id, qty, pack_size, is_sample, product:products(name_en, unit)").in("order_id", ids)),
+  );
+  const byOrder = new Map<string, { text: string; sample: boolean }[]>();
+  for (const r of results)
+    for (const i of r.data ?? []) {
+      const name = i.product?.name_en ?? "—";
+      const qty = Number(i.qty);
+      const text = i.is_sample
+        ? `${formatNumber(qty * i.pack_size)} × ${name} (free sample)`
+        : i.pack_size > 1
+          ? `${formatNumber(qty)} × ${name} (box of ${i.pack_size})`
+          : i.product?.unit === "L"
+            ? `${formatNumber(qty)} L ${name}`
+            : `${formatNumber(qty)} × ${name}`;
+      const list = byOrder.get(i.order_id) ?? [];
+      list.push({ text, sample: i.is_sample });
+      byOrder.set(i.order_id, list);
+    }
+  return new Map([...byOrder].map(([id, list]) => [id, list.sort((a, b) => Number(a.sample) - Number(b.sample)).map((l) => l.text)]));
 }

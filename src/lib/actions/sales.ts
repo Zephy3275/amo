@@ -29,6 +29,7 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ id:
   // The database refuses this too (orders_discount_rule); say it plainly first.
   const role = auth.user.profile.role;
   if (v.discount > 0 && role !== "owner" && role !== "manager") return failure("Only an owner or manager can give a discount");
+  if (v.lines.some((l) => l.price !== undefined) && role !== "owner" && role !== "manager") return failure("Only an owner or manager can set a price");
 
   const db = await createClient();
   let trackStock: boolean;
@@ -63,7 +64,14 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ id:
     p_customer_id: v.customer_id,
     p_facility_id: facilityId,
     p_currency: v.currency,
-    p_items: lines.map((l) => ({ product_id: l.product_id, tank_id: l.tank_id ?? null, qty: l.qty })),
+    p_items: lines.map((l) => ({
+      product_id: l.product_id,
+      tank_id: l.tank_id ?? null,
+      qty: l.qty,
+      pack_size: l.pack_size,
+      is_sample: l.is_sample,
+      ...(l.price !== undefined && !l.is_sample ? { price: l.price } : {}),
+    })),
     p_discount: v.discount,
     p_notes: v.notes,
     p_confirm: v.confirm,

@@ -29,6 +29,7 @@ export default async function StaffNewOrderPage() {
         showStock={FEATURES.stock}
         showTanks={FEATURES.tanks}
         canDiscount={false}
+        userId={user.id}
       />
     </>
   );

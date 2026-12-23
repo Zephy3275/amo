@@ -1,6 +1,7 @@
 "use client";
 
-import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
 import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -97,7 +98,49 @@ export type ProductRow = {
   currency: Currency;
   lowStockAt: number;
   active: boolean;
+  /** Litres in one piece (null: not given). */
+  packLitres: number | null;
+  /** "Price changes often": typed on each order by an owner or manager. */
+  priceVaries: boolean;
+  /** Active box sizes, with an optional box price in the product's currency. */
+  boxes: { bottles: number; price: number | null }[];
 };
+
+/** Box sizes as rows (bottles, optional box price), sent as one JSON field. */
+function BoxSizesField({ initial, error }: { initial: ProductRow["boxes"]; error?: string }) {
+  const [rows, setRows] = useState(() => initial.map((b) => ({ bottles: String(b.bottles), price: b.price == null ? "" : String(b.price) })));
+  const json = JSON.stringify(
+    rows
+      .filter((r) => r.bottles.trim() !== "")
+      .map((r) => ({ bottles: Number(r.bottles.replace(/,/g, "")), price: r.price.trim() === "" ? null : Number(r.price.replace(/,/g, "")) })),
+  );
+  const set = (i: number, key: "bottles" | "price", value: string) => setRows((all) => all.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
+  return (
+    <Field
+      label="Boxes"
+      optional
+      error={error}
+      hint="Pieces only. Bottles in each box; leave the box price empty to charge its bottles at the bottle price."
+    >
+      <input type="hidden" name="boxes" value={json} />
+      <div className="grid gap-2">
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <Input aria-label="Bottles per box" inputMode="numeric" value={r.bottles} onChange={(e) => set(i, "bottles", e.target.value)} placeholder="24" className="w-20" />
+            <span className="shrink-0 text-sm text-muted-foreground">bottles · box price</span>
+            <Input aria-label="Box price" inputMode="decimal" value={r.price} onChange={(e) => set(i, "price", e.target.value)} placeholder="optional" className="w-28" />
+            <Button type="button" variant="ghost" size="icon-sm" onClick={() => setRows((all) => all.filter((_, j) => j !== i))} aria-label="Remove this box size">
+              <Trash2Icon />
+            </Button>
+          </div>
+        ))}
+        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setRows((all) => [...all, { bottles: "", price: "" }])}>
+          <PlusIcon /> Add a box size
+        </Button>
+      </div>
+    </Field>
+  );
+}
 
 export function ProductDialog({
   product,
@@ -146,8 +189,8 @@ export function ProductDialog({
             <Field label="Sold by" error={err("unit")}>
               {/* By the piece is the normal case (22 Dec 2026: AMO sells nothing by the litre). */}
               <NativeSelect name="unit" defaultValue={product?.unit ?? "unit"}>
-                <option value="unit">Piece (bottle, box, barrel)</option>
-                <option value="L">Litre (bulk, from a tank)</option>
+                <option value="unit">Piece</option>
+                <option value="L">Litre (bulk)</option>
               </NativeSelect>
             </Field>
             <Field label="Currency" error={err("currency")}>
@@ -167,6 +210,20 @@ export function ProductDialog({
           </div>
           {/* Kept as it is while stock is hidden (FEATURES.stock). */}
           {FEATURES.stock ? null : <input type="hidden" name="low_stock_at" value={product?.lowStockAt ?? 0} />}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Litres in one piece" optional error={err("pack_litres")} hint="e.g. 0.8 for a 0.8 L bottle, 200 for a barrel">
+              <Input name="pack_litres" inputMode="decimal" defaultValue={product?.packLitres ?? ""} />
+            </Field>
+            <div className="sm:pt-7">
+              <CheckboxField
+                name="price_varies"
+                label="Price changes often"
+                defaultChecked={product?.priceVaries ?? false}
+                hint="e.g. barrels: an owner or manager types the price on each order"
+              />
+            </div>
+          </div>
+          <BoxSizesField initial={product?.boxes ?? []} error={err("boxes")} />
           {isOwner ? (
             <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-3">
               <Field
@@ -289,17 +346,50 @@ export type CustomerRow = {
   termsDays: number;
   notes: string | null;
   active: boolean;
+  area: string | null;
+  salespersonId: string | null;
 };
 
-export function CustomerDialog({ customer }: { customer?: CustomerRow }) {
+const digitsOf = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
+
+export function CustomerDialog({
+  customer,
+  salespeople,
+  onSaved,
+  triggerLabel,
+  triggerVariant,
+  triggerSize,
+  triggerClassName,
+  existing,
+}: {
+  customer?: CustomerRow;
+  /** Owner and manager: who can look after a customer. Without it there is no salesperson field (a salesperson's own new customers are theirs). */
+  salespeople?: { id: string; name: string }[];
+  /** After saving, with the customer's id (the order screen selects it). */
+  onSaved?: (id: string) => void;
+  /** Customers already there: warn when a phone number already belongs to one of them. */
+  existing?: { id: string; name: string; phone: string | null }[];
+  triggerLabel?: React.ReactNode;
+  triggerVariant?: React.ComponentProps<typeof Button>["variant"];
+  triggerSize?: React.ComponentProps<typeof Button>["size"];
+  triggerClassName?: string;
+}) {
+  const [phone, setPhone] = useState(customer?.phone ?? "");
+  const typed = digitsOf(phone);
+  const twin = typed.length >= 6 ? existing?.find((c) => c.id !== customer?.id && digitsOf(c.phone) === typed) : undefined;
   return (
     <FormDialog
       title={customer ? `Edit ${customer.name}` : "Add customer"}
-      triggerLabel={customer ? <PencilIcon /> : <><PlusIcon /> Add Customer</>}
-      triggerVariant={customer ? "ghost" : "default"}
+      triggerLabel={triggerLabel ?? (customer ? <PencilIcon /> : <><PlusIcon /> Add Customer</>)}
+      triggerVariant={triggerVariant ?? (customer ? "ghost" : "default")}
       triggerAriaLabel={customer ? "Edit customer" : undefined}
-      triggerSize={customer ? "icon-sm" : "lg"}
+      triggerSize={triggerSize ?? (customer ? "icon-sm" : "lg")}
+      triggerClassName={triggerClassName}
       action={saveCustomer}
+      onSuccess={(data) => {
+        if (!customer) setPhone("");
+        if (data?.id) onSaved?.(data.id);
+      }}
     >
       {(err) => (
         <>
@@ -308,8 +398,8 @@ export function CustomerDialog({ customer }: { customer?: CustomerRow }) {
             <Input name="name" defaultValue={customer?.name} required />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Phone" optional error={err("phone")}>
-              <Input name="phone" defaultValue={customer?.phone ?? ""} inputMode="tel" />
+            <Field label="Phone" optional error={err("phone")} hint={twin ? `Already a customer: ${twin.name}` : undefined}>
+              <Input name="phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />
             </Field>
             <Field label="Type" error={err("type")}>
               <NativeSelect name="type" defaultValue={customer?.type ?? "company"}>
@@ -320,6 +410,23 @@ export function CustomerDialog({ customer }: { customer?: CustomerRow }) {
                 ))}
               </NativeSelect>
             </Field>
+          </div>
+          <div className={cn("grid gap-3", salespeople ? "grid-cols-2" : "grid-cols-1")}>
+            <Field label="Area" optional error={err("area")} hint="e.g. district or market">
+              <Input name="area" defaultValue={customer?.area ?? ""} />
+            </Field>
+            {salespeople ? (
+              <Field label="Salesperson" optional error={err("salesperson_id")}>
+                <NativeSelect name="salesperson_id" defaultValue={customer?.salespersonId ?? ""}>
+                  <option value="">—</option>
+                  {salespeople.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            ) : null}
           </div>
           <Field label="Payment terms (days)" error={err("terms_days")} hint="0 = due on confirmation (the default)">
             <Input name="terms_days" type="number" min={0} max={365} defaultValue={customer?.termsDays ?? 0} />

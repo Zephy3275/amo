@@ -8,7 +8,7 @@ import { TableCard, TD, TH } from "@/components/table-card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FEATURES } from "@/lib/features";
-import { formatDate, formatDateTime, formatMoney, formatQty, formatRate, formatUnitPrice } from "@/lib/format";
+import { formatDate, formatDateTime, formatLineQty, formatMoney, formatQty, formatRate, formatUnitPrice } from "@/lib/format";
 import { conversionRate, type OrderBundle } from "@/lib/orders";
 import { cn } from "@/lib/utils";
 
@@ -104,7 +104,12 @@ export async function OrderDetail({
               {items.map((i) => (
                 <TableRow key={i.id}>
                   <TableCell className={TD}>
-                    <p className="font-medium">{i.productName}</p>
+                    <p className="font-medium">
+                      {i.productName}
+                      {i.isSample ? (
+                        <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">{t("freeSample")}</span>
+                      ) : null}
+                    </p>
                     {i.productNameKm ? (
                       <p className="text-xs text-muted-foreground" lang="km">
                         {i.productNameKm}
@@ -114,7 +119,7 @@ export async function OrderDetail({
                   {FEATURES.tanks ? (
                     <TableCell className={cn(TD, "font-mono text-[13px] text-muted-foreground")}>{i.tankCode ?? "—"}</TableCell>
                   ) : null}
-                  <TableCell className={cn(TD, "num text-right")}>{formatQty(i.qty, i.unit)}</TableCell>
+                  <TableCell className={cn(TD, "num text-right")}>{formatLineQty(i.qty, i.unit, i.packSize)}</TableCell>
                   <TableCell className={cn(TD, "num text-right")}>{formatUnitPrice(i.unitPrice, order.currency)}</TableCell>
                   <TableCell className={cn(TD, "num text-right font-medium")}>{formatMoney(i.lineTotal, order.currency)}</TableCell>
                 </TableRow>

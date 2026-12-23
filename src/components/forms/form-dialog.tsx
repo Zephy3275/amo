@@ -19,7 +19,7 @@ import { useServerAction } from "./use-server-action";
 type ButtonProps = React.ComponentProps<typeof Button>;
 
 /** Dialog + form + Server Action, closing on success. */
-export function FormDialog({
+export function FormDialog<T = undefined>({
   title,
   description,
   triggerLabel,
@@ -28,6 +28,7 @@ export function FormDialog({
   triggerClassName,
   triggerAriaLabel,
   action,
+  onSuccess,
   submitLabel = "Save",
   className,
   children,
@@ -39,13 +40,20 @@ export function FormDialog({
   triggerSize?: ButtonProps["size"];
   triggerClassName?: string;
   triggerAriaLabel?: string;
-  action: (formData: FormData) => Promise<ActionResult>;
+  action: (formData: FormData) => Promise<ActionResult<T>>;
+  /** After a successful save, with the action's data (the dialog has closed). */
+  onSuccess?: (data: T | undefined) => void;
   submitLabel?: string;
   className?: string;
   children: (fieldError: (name: string) => string | undefined) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const { pending, onSubmit, fieldError } = useServerAction(action, { onSuccess: () => setOpen(false) });
+  const { pending, onSubmit, fieldError } = useServerAction(action, {
+    onSuccess: (result) => {
+      setOpen(false);
+      onSuccess?.(result.data);
+    },
+  });
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

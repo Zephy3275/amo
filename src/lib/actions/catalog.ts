@@ -32,8 +32,8 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
   const parsed = productSchema.safeParse(formToObject(formData));
   if (!parsed.success) return fromZodError(parsed.error);
 
-  const { id, cost_price, ...v } = parsed.data;
-  const row = { ...v, name_km: v.name_km ?? null };
+  const { id, cost_price, boxes, ...v } = parsed.data;
+  const row = { ...v, name_km: v.name_km ?? null, pack_litres: v.pack_litres ?? null };
   const db = await createClient();
 
   let productId = id;
@@ -62,6 +62,32 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
         latest && latest.effective_from === today
           ? await db.from("product_costs").update({ cost_price, currency: v.currency }).eq("id", latest.id)
           : await db.from("product_costs").insert({ product_id: productId, cost_price, currency: v.currency, effective_from: today });
+      if (error) return fromDbError(error);
+    }
+  }
+
+  // Box sizes (pieces only): add new ones, update prices, switch off the ones
+  // taken away. Never deleted: old order lines still say "box of 24".
+  if (productId) {
+    const wanted = new Map((v.unit === "unit" ? boxes : []).map((b) => [b.bottles, b.price]));
+    const { data: existing, error: readError } = await db.from("product_boxes").select("id, bottles, box_price, active").eq("product_id", productId);
+    if (readError) return fromDbError(readError);
+    for (const box of existing ?? []) {
+      const keep = wanted.has(box.bottles);
+      const price = keep ? (wanted.get(box.bottles) ?? null) : null;
+      const current = box.box_price === null ? null : Number(box.box_price);
+      if (keep && (!box.active || current !== price)) {
+        const { error } = await db.from("product_boxes").update({ box_price: price, active: true }).eq("id", box.id);
+        if (error) return fromDbError(error);
+      } else if (!keep && box.active) {
+        const { error } = await db.from("product_boxes").update({ active: false }).eq("id", box.id);
+        if (error) return fromDbError(error);
+      }
+      wanted.delete(box.bottles);
+    }
+    if (wanted.size) {
+      const fresh = [...wanted].map(([bottles, price]) => ({ product_id: productId, bottles, box_price: price }));
+      const { error } = await db.from("product_boxes").insert(fresh);
       if (error) return fromDbError(error);
     }
   }
@@ -98,22 +124,26 @@ export async function saveTank(formData: FormData): Promise<ActionResult> {
   return success(id ? "Tank updated" : "Tank added");
 }
 
-export async function saveCustomer(formData: FormData): Promise<ActionResult> {
+/** Returns the customer's id, so the order screen can pick a customer it just added. */
+export async function saveCustomer(formData: FormData): Promise<ActionResult<{ id: string }>> {
   const auth = await authorize("owner", "manager", "staff_sales");
   if (!auth.ok) return auth;
   const parsed = customerSchema.safeParse(formToObject(formData));
   if (!parsed.success) return fromZodError(parsed.error);
 
-  const { id, ...v } = parsed.data;
-  const row = { ...v, phone: v.phone ?? null, notes: v.notes ?? null };
+  const { id, salesperson_id, ...v } = parsed.data;
+  // Owner and manager choose the salesperson; a salesperson's own new
+  // customers are theirs (the database sets it and refuses anything else).
+  const assign = auth.user.profile.role === "staff_sales" ? {} : { salesperson_id: salesperson_id ?? null };
+  const row = { ...v, phone: v.phone ?? null, notes: v.notes ?? null, area: v.area ?? null, ...assign };
   const db = await createClient();
-  const { error } = id
-    ? await db.from("customers").update(row).eq("id", id)
-    : await db.from("customers").insert(row);
+  const { data, error } = id
+    ? await db.from("customers").update(row).eq("id", id).select("id").single()
+    : await db.from("customers").insert(row).select("id").single();
   if (error) return fromDbError(error);
 
   revalidateAll();
-  return success(id ? "Customer updated" : "Customer added");
+  return success(id ? "Customer updated" : "Customer added", { id: data.id });
 }
 
 /**
