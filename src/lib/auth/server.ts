@@ -35,6 +35,9 @@ export type NeonAdminApi = {
   setRole(args: { userId: string; role: string }): AuthResult<{ user: { id: string } }>;
   banUser(args: { userId: string; banReason?: string }): AuthResult<{ user: { id: string } }>;
   unbanUser(args: { userId: string }): AuthResult<{ user: { id: string } }>;
+  /** Owner's "Set new password" (Phase 8); then revokeUserSessions signs the person out everywhere. */
+  setUserPassword(args: { userId: string; newPassword: string }): AuthResult<{ status: boolean }>;
+  revokeUserSessions(args: { userId: string }): AuthResult<{ success: boolean }>;
 };
 
 export function getAdminApi(): NeonAdminApi {

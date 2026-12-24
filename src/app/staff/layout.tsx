@@ -3,6 +3,7 @@ import { AppShell } from "@/components/app-shell";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import type { NavItem } from "@/components/nav-links";
 import { UserFooter } from "@/components/user-footer";
+import { passwordLabels } from "@/lib/account-labels";
 import { requireRole } from "@/lib/auth";
 import { FEATURES } from "@/lib/features";
 
@@ -36,6 +37,7 @@ export default async function StaffLayout({ children }: LayoutProps<"/staff">) {
           email={user.email}
           detail={FEATURES.stock && user.profile.facility ? `${user.profile.facility.code} · ${user.profile.facility.name}` : undefined}
           signOutLabel={t("common.signOut")}
+          passwordLabels={await passwordLabels()}
         />
       }
     >
