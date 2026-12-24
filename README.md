@@ -118,6 +118,11 @@ Since 24 Dec 2026 (PLAN2 Phase 8). Try changes and run the click-through on the 
   The browser never talks to Neon directly.
 - **Users**: a login lives in Neon Auth; access lives in `profiles`. The owner's Users page creates logins (Neon Auth
   admin API) and profiles (`admin_upsert_profile()`); deactivating also bans the login. Owners are Neon Auth admins.
+- **Passwords** (PLAN2 Phase 8): everyone changes their own under **Change password** at the bottom of the menu
+  (`changeOwnPassword`: Neon Auth checks the current one; this device stays signed in, the others are signed out;
+  English, or the staff member's language). The owner gives anyone else a new one on the Users page (**Set password**:
+  `admin.setUserPassword`, then `admin.revokeUserSessions`), never her own. With only one facility (production), the
+  Users page shows no facility at all: staff logins get it automatically.
 - **Company name**: `src/lib/brand.ts` (sidebar, login, browser tab, invoice). The logo is text until the real one exists.
 
 ## How the rules are enforced

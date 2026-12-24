@@ -6,7 +6,7 @@ import { BRAND } from "@/lib/brand";
 import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { createClient } from "@/lib/db/server";
 import { formToObject } from "@/lib/validation/common";
-import { createUserSchema, updateProfileSchema } from "@/lib/validation/users";
+import { createUserSchema, setPasswordSchema, updateProfileSchema } from "@/lib/validation/users";
 import { revalidateAll } from "./revalidate";
 
 // OWNER ONLY. Logins live in Neon Auth (its admin API answers Neon Auth
@@ -61,6 +61,27 @@ export async function createUser(formData: FormData): Promise<ActionResult> {
     return failure(`The login was created, but not its profile (${fromDbError(profileError).error}). Use "Give access" on it in the list.`);
   }
   return success(`${v.full_name} can now sign in`);
+}
+
+/**
+ * Gives someone a new password when they forgot theirs (PLAN2 Phase 8), then
+ * signs them out everywhere, so only the new password gets them back in. Not
+ * for the owner's own login: she uses "Change password" in the menu.
+ */
+export async function setUserPassword(formData: FormData): Promise<ActionResult> {
+  const auth = await authorize("owner");
+  if (!auth.ok) return auth;
+  const parsed = setPasswordSchema.safeParse(formToObject(formData));
+  if (!parsed.success) return fromZodError(parsed.error);
+  const v = parsed.data;
+  if (v.id === auth.user.id) return failure('For your own password, use "Change password" at the bottom of the menu.');
+
+  const admin = getAdminApi();
+  const { error } = await admin.setUserPassword({ userId: v.id, newPassword: v.password });
+  if (error) return failure(`Could not set the password: ${neonError(error)}`);
+  const { error: revokeError } = await admin.revokeUserSessions({ userId: v.id });
+  if (revokeError) return failure(`The new password is set, but signing them out elsewhere failed: ${neonError(revokeError)}`);
+  return success("New password set. Tell them in person; they can change it after signing in.");
 }
 
 /** Changes name, role, facility or access; also gives access to a login without a profile. */

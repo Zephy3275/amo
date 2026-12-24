@@ -209,5 +209,19 @@
     "lowLevel": "Low level",
     "general": "General",
     "allFacilities": "All facilities"
+  },
+  "account": {
+    "changePassword": "Change password",
+    "changePasswordHint": "You stay signed in on this device; your other devices are signed out.",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "repeatPassword": "New password again",
+    "tooShort": "At least 8 characters",
+    "tooLong": "At most 72 characters",
+    "mismatch": "The two new passwords are not the same",
+    "sameAsCurrent": "Choose a password different from the current one",
+    "wrongCurrent": "Your current password is wrong",
+    "changed": "Password changed. Use the new one next time you sign in.",
+    "failed": "The password could not be changed. Please try again."
   }
 }

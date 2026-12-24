@@ -1,4 +1,4 @@
-import { CreateUserDialog, EditUserDialog } from "@/components/forms/user-dialogs";
+import { CreateUserDialog, EditUserDialog, SetPasswordDialog } from "@/components/forms/user-dialogs";
 import { PageHeader } from "@/components/page-header";
 import { ActiveBadge, Pill } from "@/components/status-badges";
 import { EmptyState, TableCard, TD, TH } from "@/components/table-card";
@@ -35,6 +35,8 @@ export default async function UsersPage() {
   ]);
   if (profilesRes.error) throw new Error(profilesRes.error.message);
   const facilities = facilitiesRes.data ?? [];
+  // One facility (production while facilities are hidden): everyone's is the same, so no column.
+  const showFacility = facilities.length !== 1;
   const logins = new Map((neon.ok ? neon.users : []).map((u) => [u.id, u]));
 
   const rows: Row[] = (profilesRes.data ?? []).map((p) => ({
@@ -94,7 +96,7 @@ export default async function UsersPage() {
                 <TableHead className={TH}>Name</TableHead>
                 <TableHead className={TH}>E-mail</TableHead>
                 <TableHead className={TH}>Role</TableHead>
-                <TableHead className={TH}>Facility</TableHead>
+                {showFacility ? <TableHead className={TH}>Facility</TableHead> : null}
                 <TableHead className={TH}>Status</TableHead>
                 <TableHead className={TH}>Since</TableHead>
                 <TableHead className={cn(TH, "text-right")}>Actions</TableHead>
@@ -117,7 +119,7 @@ export default async function UsersPage() {
                       "—"
                     )}
                   </TableCell>
-                  <TableCell className={cn(TD, "text-muted-foreground")}>{r.facilityCode ?? "—"}</TableCell>
+                  {showFacility ? <TableCell className={cn(TD, "text-muted-foreground")}>{r.facilityCode ?? "—"}</TableCell> : null}
                   <TableCell className={TD}>
                     {!r.role ? (
                       <Pill tone="amber">No access</Pill>
@@ -129,6 +131,7 @@ export default async function UsersPage() {
                   </TableCell>
                   <TableCell className={cn(TD, "text-muted-foreground")}>{r.since ? formatDate(r.since) : "—"}</TableCell>
                   <TableCell className={cn(TD, "text-right")}>
+                    {neon.ok && r.role && r.id !== me.id ? <SetPasswordDialog user={{ id: r.id, fullName: r.fullName }} /> : null}
                     <EditUserDialog
                       user={{
                         id: r.id,

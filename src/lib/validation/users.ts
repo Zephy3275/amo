@@ -16,6 +16,12 @@ export const createUserSchema = z
     message: "Staff accounts need a facility",
   });
 
+/** The owner gives someone a new password (they forgot theirs). Never trimmed: spaces count. */
+export const setPasswordSchema = z.object({
+  id,
+  password: z.string().min(8, "At least 8 characters").max(72, "At most 72 characters"),
+});
+
 export const updateProfileSchema = z
   .object({
     id,

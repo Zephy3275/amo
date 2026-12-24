@@ -30,6 +30,8 @@ export function FormDialog<T = undefined>({
   action,
   onSuccess,
   submitLabel = "Save",
+  cancelLabel = "Cancel",
+  pendingLabel = "Saving…",
   className,
   children,
 }: {
@@ -44,6 +46,9 @@ export function FormDialog<T = undefined>({
   /** After a successful save, with the action's data (the dialog has closed). */
   onSuccess?: (data: T | undefined) => void;
   submitLabel?: string;
+  /** Translated screens (staff) pass their own words; the admin screens keep English. */
+  cancelLabel?: string;
+  pendingLabel?: string;
   className?: string;
   children: (fieldError: (name: string) => string | undefined) => React.ReactNode;
 }) {
@@ -71,11 +76,11 @@ export function FormDialog<T = undefined>({
           <DialogFooter>
             <DialogClose asChild>
               <Button type="button" variant="outline">
-                Cancel
+                {cancelLabel}
               </Button>
             </DialogClose>
             <Button type="submit" disabled={pending}>
-              {pending ? "Saving…" : submitLabel}
+              {pending ? pendingLabel : submitLabel}
             </Button>
           </DialogFooter>
         </form>

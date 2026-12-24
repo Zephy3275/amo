@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/app-shell";
 import type { NavItem } from "@/components/nav-links";
 import { UserFooter } from "@/components/user-footer";
+import { passwordLabels } from "@/lib/account-labels";
 import { requireRole, ROLE_LABELS } from "@/lib/auth";
 import { FEATURES } from "@/lib/features";
 
@@ -24,7 +25,14 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     <AppShell
       label="Admin"
       items={items}
-      footer={<UserFooter name={user.profile.full_name} email={user.email} detail={ROLE_LABELS[user.profile.role]} />}
+      footer={
+        <UserFooter
+          name={user.profile.full_name}
+          email={user.email}
+          detail={ROLE_LABELS[user.profile.role]}
+          passwordLabels={await passwordLabels("en")}
+        />
+      }
     >
       {children}
     </AppShell>
