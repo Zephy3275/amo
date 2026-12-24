@@ -26,6 +26,9 @@ export const updateProfileSchema = z
   .object({
     id,
     full_name: requiredText("Full name", 120),
+    // The login e-mail, shown only when Neon Auth's user list loaded; email_was is what it showed.
+    email: z.string().trim().toLowerCase().pipe(z.email({ error: "Enter a valid e-mail" })).optional(),
+    email_was: z.string().trim().toLowerCase().optional(),
     role: z.enum(roles, { error: "Choose a role" }),
     facility_id: optionalId,
     active: checkbox,

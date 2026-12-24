@@ -38,6 +38,8 @@ export type NeonAdminApi = {
   /** Owner's "Set new password" (Phase 8); then revokeUserSessions signs the person out everywhere. */
   setUserPassword(args: { userId: string; newPassword: string }): AuthResult<{ status: boolean }>;
   revokeUserSessions(args: { userId: string }): AuthResult<{ success: boolean }>;
+  /** Owner changes a login's e-mail (24 Dec 2026: works on Neon Auth; a taken one is refused, 400). */
+  updateUser(args: { userId: string; data: { email: string } }): AuthResult<{ id: string; email: string }>;
 };
 
 export function getAdminApi(): NeonAdminApi {
