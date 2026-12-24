@@ -136,6 +136,7 @@ export default async function UsersPage() {
                       user={{
                         id: r.id,
                         fullName: r.fullName,
+                        email: r.email,
                         role: r.role ?? "staff_sales",
                         facilityId: r.facilityId,
                         active: r.role ? r.active : true,

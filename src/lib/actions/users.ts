@@ -92,6 +92,17 @@ export async function updateProfile(formData: FormData): Promise<ActionResult> {
   if (!parsed.success) return fromZodError(parsed.error);
   const v = parsed.data;
 
+  // A new login e-mail first: a taken address stops here, before anything else changes.
+  const newEmail = v.email && v.email !== v.email_was ? v.email : null;
+  if (newEmail) {
+    const { error: emailError } = await getAdminApi().updateUser({ userId: v.id, data: { email: newEmail } });
+    if (emailError) {
+      const taken = /already.?exists/i.test(`${emailError.code ?? ""} ${emailError.message ?? ""}`);
+      const message = taken ? "That e-mail already has a login." : `Could not change the e-mail: ${neonError(emailError)}`;
+      return failure(message, { email: [message] });
+    }
+  }
+
   const db = await createClient();
   const { error } = await db.rpc("admin_upsert_profile", {
     p_user_id: v.id,
@@ -105,5 +116,6 @@ export async function updateProfile(formData: FormData): Promise<ActionResult> {
 
   const loginError = await syncLogin(v.id, v.role, v.active);
   if (loginError) return failure(`Profile saved, but the login was not updated: ${loginError}`);
-  return success(v.active ? "User updated" : "User deactivated and signed out");
+  if (!v.active) return success("User deactivated and signed out");
+  return success(newEmail ? `User updated. They now sign in with ${newEmail}` : "User updated");
 }

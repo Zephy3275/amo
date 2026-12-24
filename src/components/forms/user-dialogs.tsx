@@ -118,7 +118,8 @@ export function EditUserDialog({
   facilities,
   grantAccess = false,
 }: {
-  user: { id: string; fullName: string; role: string; facilityId: string | null; active: boolean };
+  /** email: their login (null when Neon Auth's user list could not be read: then it can't be changed here). */
+  user: { id: string; fullName: string; email: string | null; role: string; facilityId: string | null; active: boolean };
   facilities: FacilityOption[];
   /** A Neon Auth login without a profile (e.g. a self sign-up): saving gives it access. */
   grantAccess?: boolean;
@@ -143,6 +144,12 @@ export function EditUserDialog({
           <Field label="Full name" error={err("full_name")}>
             <Input name="full_name" defaultValue={user.fullName} required />
           </Field>
+          {user.email !== null ? (
+            <Field label="E-mail" error={err("email")} hint="Their login: they sign in with it from now on. Nothing is sent to it.">
+              <input type="hidden" name="email_was" value={user.email} />
+              <Input name="email" type="email" defaultValue={user.email} required autoComplete="off" />
+            </Field>
+          ) : null}
           <RoleAndFacility facilities={facilities} defaultRole={user.role} defaultFacilityId={user.facilityId} err={err} />
           <CheckboxField name="active" label="Active" defaultChecked={user.active} hint="Inactive users cannot see any data (RLS)." />
         </>
