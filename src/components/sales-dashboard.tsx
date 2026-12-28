@@ -38,7 +38,8 @@ export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean
     db.from("order_balances").select("*").order("created_at", { ascending: false }).limit(7),
     db
       .from("order_items")
-      .select("qty, product_id, product:products(name_en, unit), ord:orders!inner(confirmed_at, status)")
+      .select("qty, pack_size, product_id, product:products(name_en, unit), ord:orders!inner(confirmed_at, status)")
+      .eq("is_sample", false)
       .gte("ord.confirmed_at", weekStart)
       .in("ord.status", ["confirmed", "delivered"]),
     isOwner ? ownerGrossProfit(db, weekStart) : Promise.resolve(null),
@@ -76,7 +77,7 @@ export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean
   const drafts = draftsRes.data?.length ?? 0;
   const recent = (recentRes.data ?? []).map(toOrderBalance);
 
-  // Most-ordered products this week: in how many order lines, and how much.
+  // Most-ordered products this week: in how many order lines, and how much (a box counts as its bottles).
   const top = new Map<string, { id: string; name: string; unit: ProductUnit; qty: number; lines: number }>();
   for (const item of itemsRes.data ?? []) {
     const row = top.get(item.product_id) ?? {
@@ -86,7 +87,7 @@ export async function SalesDashboard({ db, isOwner }: { db: DB; isOwner: boolean
       qty: 0,
       lines: 0,
     };
-    row.qty += Number(item.qty);
+    row.qty += Number(item.qty) * item.pack_size;
     row.lines += 1;
     top.set(item.product_id, row);
   }
