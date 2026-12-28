@@ -58,9 +58,9 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run db:migrate` | Applies pending `db/migrations/*.sql` (one transaction each, recorded in `public._migrations`). `-- --status` lists them |
 | `npm run db:seed` | Migrations + `db/seed.sql` (the catalogue, once). Needs `ALLOW_SEED=1` |
 | `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity. Needs `ALLOW_SEED=1`; safe to re-run |
-| `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often). Development only (`ALLOW_SEED=1`); safe to re-run |
+| `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often, two bottles sold in boxes only that get cheaper by quantity; every price is made up). Development only (`ALLOW_SEED=1`); safe to re-run. `test:rls` needs them |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
-| `npm run test:db` | Offline: migrations + seed + 190 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:db` | Offline: migrations + seed + 216 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
 | `node --env-file=.env.prod.local scripts/setup-production.mjs` | Production only, once (see "Going live"): the one facility, the owner's login and profile, her Neon Auth admin role. Refuses demo data, mixed-up settings and `ALLOW_SEED`; safe to re-run |
 
 A schema change is a new file in `db/migrations/` plus the matching change in `src/lib/database.types.ts` (kept by
@@ -79,10 +79,11 @@ hand), then `npm run db:migrate` on `development`. Never edit a migration that h
 | **Since** | Moved from Supabase to Neon; owner's Users page on Neon Auth; every product sells in KHR and USD at the owner's exchange rate; renamed to AMO; test site on Vercel with demo data (see Hosting) |
 | **Simplified for go-live** | Tanks and Production hidden by a switch (`src/lib/features.ts`; tanks keep working behind the scenes); order screen with a product picker (search, placeholder pictures, stock per facility); discounts for owner and manager only |
 | **Orders without stock** (PLAN2 7b) | Stock tracking off behind a database switch (`app_settings.track_stock`): confirming moves no stock and is never refused for stock. The order screen asks only customer, currency, products and quantities; the facility is filled in by the database and shown nowhere on orders or invoices. Dashboard from orders (sold today, drafts, orders per day, recent orders, top products). Movements and Facilities pages hidden |
-
 | **Orders the way AMO sells** (PLAN2 7c) | Customer search with "+ New customer" on the order screen; products sold as single pieces or in boxes (box sizes with optional box prices); free samples on any line (price 0, counted apart, cost shown to the owner); "price changes often" products priced on each order by an owner or manager; customers with an area and a salesperson; the orders list shows what each order contained |
+| **Live** (PLAN2 8) | The live site on Neon `production`, order numbers without gaps, passwords and login e-mails managed in the app, nightly backups |
+| **The owner's prices** (PLAN2 8b, part A) | A box gets cheaper from a number of boxes (e.g. $100, from 21 boxes $96, from 51 boxes $94), set on the Products page; products sold in boxes only (one bottle only as a free sample) |
 
-Next: PLAN2 Phase 8, the Neon `production` branch with real data (product photos when the owner has them). Not built yet: the customer portal (placeholder), online payments.
+Next: PLAN2 Phase 8b part B (whose customer is whose, addresses with Google Maps), then 8c (sales pay). Not built yet: the customer portal (placeholder), online payments.
 
 ## Hosting
 
@@ -184,6 +185,12 @@ Since 24 Dec 2026 (PLAN2 Phase 8). Try changes and run the click-through on the 
     typed price; 0 for a sample). `order_balances.units` counts pieces sold (samples apart); `boxes` and `samples`
     are separate columns. A salesperson's new customers are theirs (`customers.salesperson_id`); everyone still sees
     every customer and order.
+    **Prices by quantity** (PLAN2 Phase 8b, part A): `product_box_tiers` holds the lower prices of a box size ("from 21
+    boxes: $96 each"). The highest step reached counts for every box of the line, so 51 boxes can cost less than 50:
+    that is how the owner's list works (her real prices stay out of this public repo and off the test site). An order has one line per product and box size (free samples and typed prices apart), so
+    the step always sees all the boxes; the order screen adds equal lines together, the trigger refuses a second one and
+    re-prices a draft line when its quantity changes. `products.boxes_only`: no single pieces except as free samples,
+    and a box without a price is refused, never sold at 0. Paying later costs the same (Zeph, 28 Dec 2026).
 14. **Order numbers without gaps** (PLAN2 Phase 8, Zeph 23 Dec 2026). The order code is also the invoice number. It
     comes from a counter row (`public.doc_counters`, no client access) that `orders_before_insert()` moves inside the
     order's own transaction, so an order that fails to save gives its number back: numbers run 1, 2, 3 with no gaps.
