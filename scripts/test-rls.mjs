@@ -262,6 +262,46 @@ await check("ops", "reads no shares, sales or salespeople", async () =>
   (await rows(ops.db.rpc("salespeople_names"))).length === 0,
 );
 
+// Sales pay (Phase 8c) is the owner's alone. Nothing here can succeed: the amounts are impossible and the rate is 0.
+const thisMonth = `${new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7)}-01`;
+/** Refused by a rule of ours. An answer about the schema cache is no refusal: it hides whether the rule works. */
+const denied = ({ error }) => {
+  if (/schema cache/.test(error?.message ?? "")) throw new Error("the Data API doesn't know sales pay yet: Refresh schema cache (README)");
+  return Boolean(error);
+};
+await check("owner", "reads what is owed this month, for salespeople only", async () => {
+  const pay = await owner.db.rpc("sales_pay", { p_month: thisMonth });
+  if (pay.error) throw new Error(pay.error.message);
+  const paid = pay.data.filter((p) => p.earns);
+  return paid.some((p) => p.salesperson_id === sales.user.id) && pay.data.every((p) => p.earns || (Number(p.pay_usd) === 0 && Number(p.pay_khr) === 0));
+});
+for (const [name, who] of [["anon", { db: anon }], ["sales", sales], ["ops", ops], ["manager", manager]]) {
+  await check(name, "reads no rates, no pay settings and no paid months", async () => {
+    const res = await Promise.all(["pay_rates", "pay_settings", "pay_statements"].map((t) => who.db.from(t).select("id")));
+    return res.every((r) => denied(r) || r.data.length === 0);
+  });
+  await check(name, "cannot see sales pay, set a rate, mark a month as paid or void one", async () => {
+    const res = await Promise.all([
+      who.db.rpc("sales_pay", { p_month: thisMonth }),
+      who.db.rpc("sales_pay_orders", { p_month: thisMonth, p_salesperson_id: sales.user.id }),
+      who.db.rpc("sales_pay_skipped", { p_month: thisMonth }),
+      who.db.rpc("mark_pay_paid", { p_salesperson_id: sales.user.id, p_month: thisMonth, p_pay_usd: -1, p_pay_khr: -1 }),
+      who.db.rpc("void_pay_statement", { p_statement_id: sales.user.id, p_reason: "rls test" }),
+      who.db.from("pay_rates").insert({ salesperson_id: sales.user.id, from_month: thisMonth, usd_per_box: 0 }),
+    ]);
+    return res.every(denied);
+  });
+}
+await check("manager", "finds nothing about pay in audit_log", async () => {
+  const { data, error } = await manager.db.from("audit_log").select("id").in("table_name", ["pay_rates", "pay_settings", "pay_statements"]);
+  return error === null && data.length === 0;
+});
+await check("manager", "cannot say how a product counts for sales pay", async () => {
+  // A product sold by the litre never counts, so even a broken rule could not change anyone's pay.
+  const res = await manager.db.from("products").update({ pay_box_pieces: 7 }).eq("sku", "DSL").select("id");
+  return denied(res) && /Only the owner/.test(res.error.message);
+});
+
 // The order counter (Phase 8, no gaps) is for the database only. The write
 // sends just a timestamp, so even a broken rule could not reset the numbers.
 await check("anon", "cannot read the order counter", async () => refused(anon.from("doc_counters").select("name")));

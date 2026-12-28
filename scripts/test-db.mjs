@@ -192,6 +192,7 @@ const asAnon = async (fn) => {
   await db.exec(`set role anonymous`);
   try { return await fn(); } finally { await db.exec(`reset role`); }
 };
+const round2 = (n) => Math.round(n * 100) / 100;
 const count = async (sql, params) => Number((await db.query(sql, params)).rows[0].n);
 const fails = async (sql, params) => {
   try { await db.query(sql, params); return false; } catch (e) { return e.message; }
@@ -881,6 +882,219 @@ console.log("\nWHOSE CUSTOMER");
     ok(!!(await fails(`select * from public.customer_shares`)) && !!(await fails(`select * from public.order_salespeople`)), "anonymous reads neither table");
     ok(!!(await fails(`select * from public.customer_phone_owner('012 345 678')`)) && !!(await fails(`select * from public.salespeople_names()`)) && !!(await fails(`select public.my_customer_ids()`)), "anonymous calls none of the new functions");
   });
+}
+
+// ---------------------------------------------------------------- sales pay (Phase 8c)
+console.log("\nSALES PAY");
+{
+  // Made-up rates. The sales are put in months of their own (2027 and later), away from everything above.
+  const [A, B] = [users.sales, users.sales2]; // Sreymom and Bopha
+  const id = async (name) => (await db.query(`select id from public.customers where name = $1`, [name])).rows[0].id;
+  const [angkor, lucky, walkIn] = [await id("Angkor Petro Station"), await id("Lucky Auto Parts"), (await db.query(`select id from public.customers where for_everyone order by created_at limit 1`)).rows[0].id];
+  const box = (qty, product = p7.oil) => ({ product_id: product, qty, pack_size: 24 });
+  /** Someone sells to a customer; the order is then dated `at` (Cambodia time), as if it was confirmed then. */
+  const sell = async (who, customer, at, items, { currency = "USD", discount = 0 } = {}) => {
+    const order = await as(who, async () => (await db.query(`select public.create_order($1, null, $2, $3::jsonb, $4, null, true) as id`, [customer, currency, JSON.stringify(items), discount])).rows[0].id);
+    await db.query(`update public.orders set confirmed_at = $2 where id = $1`, [order, `${at}+07`]);
+    return order;
+  };
+  /** The pay page's numbers for a month, by name ("Chantha Meas*" = a part that earns nothing). */
+  const pay = (month) =>
+    as(users.owner, async () =>
+      Object.fromEntries(
+        (await db.query(
+          `select full_name || case when earns then '' else '*' end as who, active, orders, own_boxes::float as own, shared_boxes::float as shared,
+                  own_usd::float, shared_usd::float, own_khr::float, shared_khr::float, usd_per_box::float as rate, own_percent::float as op, shared_percent::float as sp,
+                  pay_usd::float as usd, pay_khr::float as khr
+             from public.sales_pay($1)`, [`${month}-01`])).rows.map(({ who, ...r }) => [who, r]),
+      ));
+  const rate = (person, month, usd, own, shared) =>
+    as(users.owner, () => db.query(`insert into public.pay_rates (salesperson_id, from_month, usd_per_box, own_percent, shared_percent) values ($1, $2, $3, $4, $5)`, [person, `${month}-01`, usd, own, shared]));
+  const show = (r, ...keys) => JSON.stringify(keys.map((k) => r?.[k]));
+  await as(users.owner, () => db.query(`select public.save_customer_shares($1, array[$2]::uuid[])`, [lucky, B]));
+
+  // ---- the example from the plan: 240 bottles of her own + half of a shared 120
+  await sell(A, angkor, "2027-03-05 10:00", [box(5), { product_id: p7.oil, qty: 10, pack_size: 6 }, { product_id: p7.oil, qty: 60 }]);
+  await sell(B, lucky, "2027-03-06 10:00", [box(5)]);
+  let m = await pay("2027-03");
+  ok(m["Sreymom Kim"].own === 10 && m["Sreymom Kim"].shared === 2.5 && m["Bopha Lim"].own === 0 && m["Bopha Lim"].shared === 2.5, "240 bottles of her own (boxes of 24, of 6 and single ones) + half of a shared 120 = 12.5 boxes; Bopha gets the other 2.5", JSON.stringify(m));
+  ok(m["Sreymom Kim"].own_usd === 5 * 160 + 10 * 40 + 60 * 7.5 && m["Sreymom Kim"].shared_usd === 400 && m["Bopha Lim"].shared_usd === 400, "... and the sales: $1,650 of her own, $400 of the shared $800 each");
+  ok(Object.values(m).every((r) => r.usd === 0 && r.khr === 0 && r.rate === 0), "before the owner sets a rate, nobody is owed anything");
+  await rate(null, "2027-03", 3, 0, 0);
+  m = await pay("2027-03");
+  ok(m["Sreymom Kim"].usd === 37.5 && m["Bopha Lim"].usd === 7.5, "at a usual rate of $3 a box: 12.5 boxes = $37.50 and 2.5 boxes = $7.50", JSON.stringify(m));
+
+  // ---- rates: from a month on, per person, with "the usual one" for what is left empty
+  await sell(A, angkor, "2027-04-02 09:00", [box(4)]);
+  await rate(null, "2027-04", 4, 0, 0);
+  ok((await pay("2027-03"))["Sreymom Kim"].usd === 37.5 && (await pay("2027-04"))["Sreymom Kim"].usd === 16 && (await pay("2027-02"))["Sreymom Kim"].rate === 0, "a new usual rate from April leaves March alone, and February has none");
+  await rate(B, "2027-03", null, 1, 2);
+  m = await pay("2027-03");
+  ok(m["Bopha Lim"].rate === 3 && m["Bopha Lim"].usd === 7.5 + 8 && m["Sreymom Kim"].usd === 37.5, "Bopha gets 2% of shared sales on top (2.5 x $3 + 2% of $400 = $15.50); an empty number is the usual one", JSON.stringify(m["Bopha Lim"]));
+  await rate(null, "2027-03", 3.5, 0, 0);
+  m = await pay("2027-03");
+  ok(m["Sreymom Kim"].usd === 43.75 && m["Bopha Lim"].usd === 8.75 + 8, "a corrected usual rate for the same month replaces the first one, for her too", JSON.stringify(m));
+  await rate(B, "2027-04", null, null, null);
+  ok(show((await pay("2027-04"))["Bopha Lim"], "rate", "op", "sp") === "[4,0,0]", "back to the usual rate from April: all three left empty");
+  await as(users.owner, async () => {
+    const bad = {
+      "half a month": [`insert into public.pay_rates (salesperson_id, from_month, usd_per_box) values ($1, '2027-03-15', 1)`, [A]],
+      "over 100 percent": [`insert into public.pay_rates (salesperson_id, from_month, own_percent) values ($1, '2027-03-01', 101)`, [A]],
+      "below 0": [`insert into public.pay_rates (salesperson_id, from_month, usd_per_box) values ($1, '2027-03-01', -1)`, [A]],
+      "a usual rate with a gap": [`insert into public.pay_rates (from_month, usd_per_box) values ('2027-03-01', 1)`, []],
+      "someone else's name on it": [`insert into public.pay_rates (salesperson_id, from_month, usd_per_box, created_by) values ($1, '2027-03-01', 1, $1)`, [A]],
+      "a changed rate": [`update public.pay_rates set usd_per_box = 9`, []],
+      "a deleted rate": [`delete from public.pay_rates`, []],
+    };
+    const accepted = [];
+    for (const [what, [sql, params]] of Object.entries(bad)) if (!(await fails(sql, params))) accepted.push(what);
+    ok(!accepted.length, `refused for the owner too: ${Object.keys(bad).join(", ")}`, accepted.join(", "));
+  });
+
+  // ---- what counts
+  await rate(null, "2027-05", 3, 1, 0.5);
+  await sell(users.manager, angkor, "2027-05-03 09:00", [box(2)], { discount: 20 });
+  await sell(A, angkor, "2027-05-04 09:00", [box(1), { ...box(10), is_sample: true }]);
+  const cancelled = await sell(A, angkor, "2027-05-05 09:00", [box(7)]);
+  await as(users.manager, () => db.query(`select public.cancel_order($1, 'never collected')`, [cancelled]));
+  await as(A, () => db.query(`select public.create_order($1, null, 'USD', $2::jsonb)`, [angkor, JSON.stringify([box(9)])]));
+  m = await pay("2027-05");
+  ok(m["Sreymom Kim"].own === 3 && m["Sreymom Kim"].own_usd === 460 && m["Sreymom Kim"].usd === 9 + 4.6 && m["Sreymom Kim"].orders === 2, "a discount lowers the sales ($300 + $160); free samples, cancelled orders and drafts don't count: 3 x $3 + 1% of $460 = $13.60", JSON.stringify(m["Sreymom Kim"]));
+  ok(!m["Vannak Sok"] && !m["Vannak Sok*"], "the manager who typed the order in gets no part: it counts for whose customer it is");
+
+  await sell(A, angkor, "2027-06-01 09:00", [{ product_id: p7.oil, qty: 7 }], { currency: "KHR" }); // 7 x 30,000 = 210,000 riel
+  await sell(B, lucky, "2027-06-01 10:00", [{ product_id: p7.oil, qty: 1 }], { currency: "KHR" }); // 30,000 riel, shared
+  await sell(A, angkor, "2027-06-02 09:00", [{ product_id: p7.oil, qty: 24 }]); // $180
+  await rate(null, "2027-06", 3, 1.01, 0.55);
+  m = await pay("2027-06");
+  ok(show(m["Sreymom Kim"], "own_khr", "shared_khr", "own_usd", "shared_usd") === "[210000,15000,180,0]", "riel and dollar sales are kept apart", JSON.stringify(m["Sreymom Kim"]));
+  ok(m["Sreymom Kim"].khr === Math.round(2121 + 82.5) && m["Sreymom Kim"].usd === 5.76, "boxes are paid in dollars, the percentage in the currency of the sale, rounded once: 1.3125 boxes x $3 + 1.01% of $180 = $5.76, and 2,204 riel", JSON.stringify(m["Sreymom Kim"]));
+
+  // ---- split between three; the owner's part is paid to nobody
+  const kosal = await mkUser("kosal@amo.test", "Kosal Touch");
+  await mkProfile(kosal, "Kosal Touch", "staff_sales", "PP-REF");
+  await as(users.owner, () => db.query(`select public.save_customer_shares($1, array[$2, $3]::uuid[])`, [lucky, B, kosal]));
+  await sell(A, lucky, "2027-07-01 09:00", [box(1)]);
+  m = await pay("2027-07");
+  ok(["Sreymom Kim", "Bopha Lim", "Kosal Touch"].every((n) => m[n].shared === 0.333333 && m[n].usd === round2(3 / 3 + (0.55 / 100) * (160 / 3))), "one box for three people: a third each", JSON.stringify(m));
+  await sell(B, lucky, "2027-07-02 09:00", [box(1)]);
+  await sell(kosal, lucky, "2027-07-03 09:00", [box(1)]);
+  m = await pay("2027-07");
+  ok(m["Kosal Touch"].shared === 1 && m["Kosal Touch"].shared_usd === 160, "... and three such orders make exactly one box each", JSON.stringify(m["Kosal Touch"]));
+  await as(users.owner, () => db.query(`select public.save_customer_shares($1, array[$2]::uuid[])`, [lucky, users.owner]));
+  await sell(A, lucky, "2027-08-01 09:00", [box(4)]);
+  const own = (await db.query(`insert into public.customers (name, type, salesperson_id) values ('QA Owner Shop', 'retail', $1) returning id`, [users.owner])).rows[0].id;
+  await sell(users.owner, own, "2027-08-02 09:00", [box(3)]);
+  m = await pay("2027-08");
+  ok(m["Sreymom Kim"].shared === 2 && m["Sreymom Kim"].usd === 6 + round2(0.0055 * 320) && show(m["Chantha Meas*"], "own", "shared", "rate", "usd", "khr") === "[3,2,0,0,0]", "shared with the owner: Sreymom gets her half, the owner's half and own customer are paid to nobody", JSON.stringify(m));
+
+  // ---- the walk-in customer, and a customer that moves later
+  await sell(B, walkIn, "2027-09-01 09:00", [box(1)]);
+  await sell(A, angkor, "2027-09-02 09:00", [box(2)]);
+  await as(users.owner, () => db.query(`update public.customers set salesperson_id = $2 where id = $1`, [angkor, B]));
+  await sell(B, angkor, "2027-09-03 09:00", [box(5)]);
+  m = await pay("2027-09");
+  ok(m["Bopha Lim"].own === 1 + 5 && m["Sreymom Kim"].own === 2, "a walk-in sale counts for whoever made it; a customer that moves takes only its new sales along", JSON.stringify(m));
+  await as(users.owner, () => db.query(`update public.customers set salesperson_id = $2 where id = $1`, [angkor, A]));
+
+  // ---- midnight in Cambodia is the border (still the day before in London and New York)
+  await sell(A, angkor, "2027-10-31 23:59:59", [box(1)]);
+  await sell(A, angkor, "2027-11-01 00:00:00", [box(2)]);
+  const months = [];
+  for (const zone of ["UTC", "America/New_York", "Asia/Tokyo"]) {
+    await db.exec(`set time zone '${zone}'`);
+    months.push((await pay("2027-10"))["Sreymom Kim"].own, (await pay("2027-11"))["Sreymom Kim"].own);
+  }
+  await db.exec(`reset time zone`);
+  ok(JSON.stringify(months) === "[1,2,1,2,1,2]", "one second before midnight in Cambodia is October, midnight is November, whatever the server's clock is set to", JSON.stringify(months));
+
+  // ---- products that don't come in boxes of 24
+  await sell(A, angkor, "2027-12-01 09:00", [{ product_id: x.brake, qty: 36 }, { product_id: x.brake, qty: 5, is_sample: true }, box(1, p4t["P4T-1L"]), { product_id: p4t["P4T-1L"], qty: 1, pack_size: 6 }]);
+  const skipped = () => as(users.owner, async () => (await db.query(`select name_en, pieces::float as n from public.sales_pay_skipped('2027-12-01')`)).rows);
+  const boxesInDec = async () => (await pay("2027-12"))["Sreymom Kim"].own;
+  const setPieces = (who, n) => as(who, () => fails(`update public.products set pay_box_pieces = $2 where id = $1`, [x.brake, n]));
+  ok((await boxesInDec()) === 1.25 && JSON.stringify(await skipped()) === '[{"name_en":"DOT4 Brake Fluid 500ml","n":36}]', "a product without a box of 24 doesn't count, and the page can say so (36 pieces, samples left out)", JSON.stringify([await boxesInDec(), await skipped()]));
+  ok(/Only the owner/.test((await setPieces(users.manager, 12)) || "") && !!(await setPieces(users.sales, 12)) === false, "a manager can't say how it counts (sales can't change products at all)");
+  ok((await boxesInDec()) === 1.25, "... and nothing changed");
+  await setPieces(users.owner, 12);
+  ok((await boxesInDec()) === 4.25 && (await skipped()).length === 0, "the owner says 12 pieces make one box: 36 pieces are 3 boxes more");
+  await as(users.manager, () => db.query(`update public.products set name_en = name_en where id = $1`, [x.brake]));
+  ok((await boxesInDec()) === 4.25, "a manager's save of the product keeps her number");
+  await setPieces(users.owner, 0);
+  ok((await boxesInDec()) === 1.25 && (await skipped()).length === 0, "0: it never counts, and the page stops mentioning it");
+  await setPieces(users.owner, null);
+
+  // ---- a promotion, and someone who leaves
+  await rate(null, "2028-01", 3, 0, 0);
+  const kosalShop = (await db.query(`insert into public.customers (name, type, salesperson_id) values ('QA Kosal Shop', 'retail', $1) returning id`, [kosal])).rows[0].id;
+  await sell(kosal, kosalShop, "2028-01-10 09:00", [box(2)]);
+  await db.query(`update public.profiles set role = 'manager' where id = $1`, [kosal]);
+  await sell(kosal, kosalShop, "2028-01-20 09:00", [box(5)]);
+  m = await pay("2028-01");
+  ok(show(m["Kosal Touch"], "own", "usd") === "[2,6]" && show(m["Kosal Touch*"], "own", "usd") === "[5,0]", "promoted to manager: paid for the sales made before, not for the ones after", JSON.stringify(m));
+  await db.query(`update public.profiles set role = 'staff_sales', active = false where id = $1`, [kosal]);
+  ok((await pay("2028-01"))["Kosal Touch"]?.active === false && !(await pay("2028-02"))["Kosal Touch"] && !!(await pay("2028-02"))["Sreymom Kim"], "someone who left is still listed for the month they sold in, not after; active salespeople always are");
+
+  // ---- mark as paid
+  const markPaid = (person, month, usd, khr = 0) => db.query(`select public.mark_pay_paid($1, $2, $3, $4) as id`, [person, `${month}-01`, usd, khr]).then((r) => r.rows[0].id);
+  const refusal = (promise) => promise.then(() => "", (e) => e.message);
+  const extra = await sell(A, angkor, "2027-03-20 09:00", [box(2)]);
+  let paidId;
+  await as(users.owner, async () => {
+    ok(/numbers changed/.test(await refusal(markPaid(A, "2027-03", 43.75))), "an amount that is no longer right (an order came in since) is not saved");
+    paidId = await markPaid(A, "2027-03", 50.75);
+    const [s] = (await db.query(`select own_boxes::float as own, shared_boxes::float as shared, usd_per_box::float as rate, pay_usd::float as usd, paid_by, month::text from public.pay_statements where id = $1`, [paidId])).rows;
+    ok(JSON.stringify(s) === JSON.stringify({ own: 12, shared: 2.5, rate: 3.5, usd: 50.75, paid_by: users.owner, month: "2027-03-01" }), "March is marked as paid and keeps its numbers: 14.5 boxes x $3.50 = $50.75", JSON.stringify(s));
+    ok(/already marked/.test(await refusal(markPaid(A, "2027-03", 50.75))), "... once");
+    ok(/nothing to pay/.test(await refusal(markPaid(B, "2028-02", 0))), "a month with nothing to pay can't be marked");
+    await db.query(`select public.cancel_order($1, 'brought back')`, [extra]);
+    const [after] = (await db.query(`select pay_usd::float as usd from public.pay_statements where id = $1`, [paidId])).rows;
+    ok(after.usd === 50.75 && (await db.query(`select pay_usd::float as usd from public.sales_pay('2027-03-01') where salesperson_id = $1`, [A])).rows[0].usd === 43.75, "an order cancelled later changes what the orders add up to, not what was paid");
+    ok(!!(await fails(`update public.pay_statements set pay_usd = 1`)) && !!(await fails(`delete from public.pay_statements`)) && !!(await fails(`insert into public.pay_statements select * from public.pay_statements`)), "nobody writes a paid month directly, the owner neither");
+    ok(/reason is required/.test((await fails(`select public.void_pay_statement($1, ' ')`, [paidId])) || ""), "voiding needs a reason");
+    await db.query(`select public.void_pay_statement($1, 'an order came back')`, [paidId]);
+    ok(/already voided/.test((await fails(`select public.void_pay_statement($1, 'again')`, [paidId])) || ""), "... and works once");
+    await markPaid(A, "2027-03", 43.75);
+    ok(await count(`select count(*) n from public.pay_statements where salesperson_id = $1 and month = '2027-03-01'`, [A]) === 2, "after that the month can be marked again; the voided one stays in the history");
+  });
+  ok(/cannot be changed/.test((await fails(`update public.pay_statements set pay_usd = 1 where voided_at is null`)) || "") && /cannot be changed/.test((await fails(`update public.pay_statements set void_reason = 'x' where voided_at is not null`)) || "") && !!(await fails(`delete from public.pay_statements`)), "not even over the database owner's connection");
+
+  // ---- the orders behind a row
+  await as(users.owner, async () => {
+    const rows = (await db.query(`select code, customer_name, shared, people, boxes::float, sales::float from public.sales_pay_orders('2027-03-01', $1)`, [A])).rows;
+    ok(rows.length === 2 && rows[0].customer_name === "Angkor Petro Station" && rows[0].boxes === 10 && rows[1].shared && rows[1].people === 2 && rows[1].boxes === 2.5 && rows[1].sales === 400, "the orders behind Sreymom's March: her own, and her half of the shared one", JSON.stringify(rows));
+  });
+
+  // ---- the owner only
+  const secrets = [`select * from public.sales_pay('2027-03-01')`, `select * from public.sales_pay_orders('2027-03-01', '${A}')`, `select * from public.sales_pay_skipped('2027-03-01')`, `select public.mark_pay_paid('${B}', '2027-03-01', 16.75, 0)`, `select public.void_pay_statement('${paidId}', 'not mine')`, `insert into public.pay_rates (salesperson_id, from_month, usd_per_box) values ('${A}', '2027-03-01', 99)`];
+  const PAY_TABLES = ["pay_rates", "pay_settings", "pay_statements"];
+  for (const [name, who] of [["manager", users.manager], ["sales", A], ["ops", users.ops], ["self sign-up", intruder]]) {
+    await as(who, async () => {
+      const seen = [];
+      for (const t of PAY_TABLES) if (await count(`select count(*) n from public.${t}`)) seen.push(t);
+      if (await count(`select count(*) n from public.audit_log where table_name = any($1)`, [PAY_TABLES])) seen.push("audit_log");
+      for (const sql of secrets) if (!(await fails(sql))) seen.push(sql);
+      if ((await db.query(`update public.pay_settings set warn_boxes = 1 returning id`)).rows.length) seen.push("the warning");
+      ok(!seen.length, `${name}: reads no pay, no rates and no paid months, also not in the history, and changes nothing`, seen.join(" | "));
+    });
+  }
+  await asAnon(async () => {
+    const seen = [];
+    for (const sql of [...secrets, ...PAY_TABLES.map((t) => `select * from public.${t}`)]) if (!(await fails(sql))) seen.push(sql);
+    ok(!seen.length, "anonymous: nothing at all", seen.join(" | "));
+  });
+  await as(users.owner, async () => {
+    ok(await count(`select count(*) n from public.audit_log where table_name = 'pay_rates'`) > 0 && await count(`select count(*) n from public.audit_log where table_name = 'pay_statements'`) === 3, "the owner reads the history of rates and paid months");
+    await db.query(`update public.pay_settings set warn_boxes = 500`);
+    ok(await count(`select warn_boxes n from public.pay_settings`) === 500 && !!(await fails(`insert into public.pay_settings (warn_boxes) values (1)`)), "... and changes above how many boxes she is warned (one row, no second one)");
+    for (const fn of ["public.sales_pay_parts('2027-03-01')", "public.pay_box_sizes()"]) ok(!!(await fails(`select * from ${fn}`)), `internal ${fn.split("(")[0].slice(7)}() not callable`);
+  });
+  await as(users.manager, async () => {
+    ok(await count(`select count(*) n from public.audit_log where table_name = 'orders'`) > 0, "a manager still reads the rest of the history");
+  });
+
+  // put the demo people and customers back for the checks below
+  await as(users.owner, () => db.query(`select public.save_customer_shares($1, array[$2]::uuid[])`, [lucky, B]));
 }
 
 // ---------------------------------------------------------------- order numbers without gaps (Phase 8)
