@@ -100,20 +100,25 @@ const users = {
   owner: await mkUser("owner@amo.test", "Chantha Meas"),
   manager: await mkUser("manager@amo.test", "Vannak Sok"),
   sales: await mkUser("sales@amo.test", "Sreymom Kim"),
+  sales2: await mkUser("sales2@amo.test", "Bopha Lim"),
   ops: await mkUser("ops@amo.test", "Rithy Phan"),
 };
 await mkProfile(users.owner, "Chantha Meas", "owner");
 await mkProfile(users.manager, "Vannak Sok", "manager");
 await mkProfile(users.sales, "Sreymom Kim", "staff_sales", "PP-REF");
+await mkProfile(users.sales2, "Bopha Lim", "staff_sales", "PP-REF");
 await mkProfile(users.ops, "Rithy Phan", "staff_ops", "PP-REF");
 const intruder = await mkUser("signup@example.com", "Self Signup"); // signed up on their own: no profile
 
 const profiles = (await db.query(`select p.full_name, p.role, p.active, f.code as fac from public.profiles p left join public.facilities f on f.id = p.facility_id order by p.created_at`)).rows;
 console.log("profiles:", profiles.map((p) => `${p.full_name}:${p.role}:${p.active ? "active" : "INACTIVE"}:${p.fac ?? "-"}`).join(", "));
-ok(profiles.length === 4 && !profiles.some((p) => p.full_name === "Self Signup"), "a self sign-up gets no profile");
+ok(profiles.length === 5 && !profiles.some((p) => p.full_name === "Self Signup"), "a self sign-up gets no profile");
 ok(profiles.find((p) => p.full_name === "Sreymom Kim")?.fac === "PP-REF", "sales tied to PP-REF");
 ok(!!(await db.query(`insert into public.profiles (id, full_name, role) values (gen_random_uuid(), 'Ghost', 'manager')`).then(() => false, (e) => e.message)), "a profile needs an existing Neon Auth login (FK)");
 ok(!!(await db.query(`insert into public.profiles (id, full_name, role) values ($1, 'No Facility', 'staff_ops')`, [intruder]).then(() => false, (e) => e.message)), "a staff profile needs a facility, also on insert");
+
+// Whose customer is whose (Phase 8b): most of the sales checks below sell to Sreymom's customers.
+await db.query(`update public.customers set salesperson_id = $1 where name in ('Angkor Petro Station', 'Brasith Transport', 'Lucky Auto Parts')`, [users.sales]);
 
 // ---------------------------------------------------------------- activity (owner connection: no JWT)
 const adapter = {
@@ -193,7 +198,7 @@ await as(users.sales, async () => {
   const fac = await count(`select count(distinct facility_id) n from public.orders`);
   ok(fac === 1, "sales sees only own-facility orders");
   ok(await count(`select count(*) n from public.order_balances where facility_code <> 'PP-REF'`) === 0, "order_balances respects RLS for sales");
-  ok(await count(`select count(*) n from public.customers`) === 6, "sales reads customers");
+  ok(await count(`select count(*) n from public.customers`) === 4, "sales reads her 3 customers and the walk-in, not the other 2");
   ok(!!(await fails(`insert into public.stock_movements (type, product_id, to_tank_id, facility_id, qty) select 'IN', product_id, id, facility_id, 1 from public.tanks where code = 'PP-D01'`)), "sales cannot insert stock movements");
   ok(!!(await fails(`update public.payments set amount = 1`)), "sales cannot update payments");
   ok(!!(await fails(`delete from public.orders`)), "sales cannot delete orders");
@@ -706,6 +711,170 @@ await as(users.owner, async () => {
 await asAnon(async () => {
   ok(!!(await fails(`select * from public.product_box_tiers`)), "anonymous cannot read the price steps");
 });
+
+// ---------------------------------------------------------------- whose customer is it (Phase 8b, part B)
+console.log("\nWHOSE CUSTOMER");
+{
+  const [A, B] = [users.sales, users.sales2]; // Sreymom and Bopha, both sales staff at PP-REF
+  const who = async (orderId) => // who an order counts for, straight from the table (no RLS)
+    (await db.query(`select string_agg(p.full_name, ' + ' order by p.full_name) || case when bool_or(s.shared) then ' (shared)' else '' end as w
+                       from public.order_salespeople s join public.profiles p on p.id = s.salesperson_id where s.order_id = $1`, [orderId])).rows[0].w;
+  const newOrder = (customerId, confirm = false) =>
+    db.query(`select public.create_order($1, null, 'USD', $2::jsonb, 0, null, $3) as id`, [customerId, JSON.stringify([{ product_id: p7.oil, qty: 1 }]), confirm]).then((r) => r.rows[0].id);
+  const sees = async (id) => ({
+    customer: await count(`select count(*) n from public.customers where id = $1`, [id]),
+    orders: await count(`select count(*) n from public.orders where customer_id = $1`, [id]),
+    balances: await count(`select count(*) n from public.order_balances where customer_id = $1 and customer_name is not null`, [id]),
+    lines: await count(`select count(*) n from public.order_items i join public.orders o on o.id = i.order_id where o.customer_id = $1`, [id]),
+    payments: await count(`select count(*) n from public.payments p join public.orders o on o.id = p.order_id where o.customer_id = $1`, [id]),
+  });
+  const same = (got, want) => JSON.stringify(got) === JSON.stringify(want);
+
+  const all = await count(`select count(*) n from public.orders where status in ('confirmed', 'delivered')`);
+  ok(await count(`select count(distinct o.id) n from public.orders o join public.order_salespeople s on s.order_id = o.id where o.status in ('confirmed', 'delivered')`) === all, `all ${all} confirmed orders so far say whose sale they were (the demo history too)`);
+
+  // ---- Bopha's own customer
+  let shop, draftB, soldB;
+  await as(B, async () => {
+    shop = (await db.query(`insert into public.customers (name, type, phone, address, map_url) values ('QA Bopha Shop', 'retail', '+855 12 777 888', 'Street 271, Phnom Penh', 'https://maps.app.goo.gl/AbC123') returning id`)).rows[0].id;
+    draftB = await newOrder(shop);
+    soldB = await newOrder(shop, true);
+    await db.query(`select public.record_payment($1, 1, 'cash')`, [soldB]);
+    const s = await sees(shop);
+    ok(same(s, { customer: 1, orders: 2, balances: 2, lines: 2, payments: 1 }), "Bopha adds a customer with an address and a map link, and sees it with its orders, lines and payments", JSON.stringify(s));
+  });
+  ok((await who(soldB)) === "Bopha Lim", "a sale to her own customer counts for her alone", await who(soldB));
+  await as(A, async () => {
+    const s = await sees(shop);
+    ok(same(s, { customer: 0, orders: 0, balances: 0, lines: 0, payments: 0 }), "Sreymom sees nothing of it: no customer, orders, lines or payments", JSON.stringify(s));
+    ok(!!(await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [shop, JSON.stringify([{ product_id: p7.oil, qty: 1 }])])), "... can't sell to it");
+    ok(/not allowed to confirm/.test((await fails(`select public.confirm_order($1)`, [draftB])) || ""), "... can't confirm its draft");
+    ok(/not allowed to cancel/.test((await fails(`select public.cancel_order($1, 'mine now')`, [draftB])) || ""), "... can't cancel its draft");
+    ok(/not allowed to update/.test((await fails(`select public.mark_order_delivered($1)`, [soldB])) || ""), "... can't mark its order delivered");
+    ok(!!(await fails(`select public.record_payment($1, 1, 'cash')`, [soldB])), "... can't record a payment on it");
+    const phone = (await db.query(`select * from public.customer_phone_owner('012 777 888')`)).rows;
+    ok(same(phone, [{ salesperson: "Bopha Lim" }]), "typing its phone number (012 for +855 12) tells her it is Bopha's customer, and nothing else", JSON.stringify(phone));
+    ok((await db.query(`select * from public.customer_phone_owner('099 000 000')`)).rows.length === 0 && (await db.query(`select * from public.customer_phone_owner('12')`)).rows.length === 0, "an unknown or too short number says nothing");
+  });
+  await as(users.manager, async () => {
+    const s = await sees(shop);
+    ok(same(s, { customer: 1, orders: 2, balances: 2, lines: 2, payments: 1 }), "the manager still sees everyone's customers and orders", JSON.stringify(s));
+  });
+
+  // ---- shared by Bopha with Sreymom
+  await as(A, async () => {
+    ok(/only share your own/.test((await fails(`select public.save_customer_shares($1, array[$2]::uuid[])`, [shop, A])) || ""), "Sreymom can't add herself to Bopha's customer");
+  });
+  await as(B, async () => {
+    ok(!!(await fails(`insert into public.customer_shares (customer_id, salesperson_id) values ($1, $2)`, [shop, A])), "nobody writes the list of shares directly");
+    ok(/active salesperson/.test((await fails(`select public.save_customer_shares($1, array[$2]::uuid[])`, [shop, users.owner])) || ""), "Bopha can't add the owner");
+    ok(/active salesperson/.test((await fails(`select public.save_customer_shares($1, array[$2]::uuid[])`, [shop, users.ops])) || ""), "... or someone who doesn't sell");
+    await db.query(`select public.save_customer_shares($1, array[$2]::uuid[])`, [shop, A]);
+  });
+  let soldA;
+  await as(A, async () => {
+    const s = await sees(shop);
+    ok(same(s, { customer: 1, orders: 2, balances: 2, lines: 2, payments: 1 }), "shared: Sreymom now sees it with its earlier orders", JSON.stringify(s));
+    soldA = await newOrder(shop, true);
+    await db.query(`select public.confirm_order($1)`, [draftB]);
+    await db.query(`select public.mark_order_delivered($1)`, [soldB]);
+    await db.query(`select public.record_payment($1, 1, 'cash')`, [soldA]);
+    ok((await db.query(`select status from public.orders where id = $1`, [soldB])).rows[0].status === "delivered", "... sells to it, confirms Bopha's draft, marks delivered and records payments");
+    await db.query(`update public.customers set phone = '012 777 999' where id = $1`, [shop]);
+    ok((await db.query(`select phone from public.customers where id = $1`, [shop])).rows[0].phone === "012 777 999", "... and corrects its phone number");
+    ok(/give a customer/.test((await fails(`update public.customers set salesperson_id = $2 where id = $1`, [shop, A])) || ""), "... but can't make it her own");
+    ok(!!(await fails(`select public.save_customer_shares($1, '{}')`, [shop])), "... or change who it is shared with");
+    ok(await count(`select count(*) n from public.customer_shares`) === 1 && await count(`select count(*) n from public.order_salespeople`) === await count(`select count(*) n from public.order_salespeople where salesperson_id = auth.uid()`), "... and reads the shares of her customers and her own sales only");
+  });
+  ok((await who(soldA)) === "Bopha Lim + Sreymom Kim (shared)" && (await who(draftB)) === "Bopha Lim + Sreymom Kim (shared)", "orders confirmed while it is shared count for both, whoever made them", await who(soldA));
+  ok((await who(soldB)) === "Bopha Lim", "the order confirmed before that still counts for Bopha alone");
+  await as(B, async () => {
+    ok(/take someone off/.test((await fails(`select public.save_customer_shares($1, '{}')`, [shop])) || ""), "Bopha can't take Sreymom off again: only the owner or a manager can");
+  });
+
+  // ---- the owner decides
+  await as(users.owner, async () => {
+    await db.query(`select public.save_customer_shares($1, array[$2, $3]::uuid[])`, [shop, A, users.owner]);
+    ok((await db.query(`select count(*)::int n from public.customer_shares where customer_id = $1 and active`, [shop])).rows[0].n === 2, "the owner adds herself to a shared customer");
+    await db.query(`select public.save_customer_shares($1, '{}')`, [shop]);
+    ok(await count(`select count(*) n from public.customer_shares where customer_id = $1`, [shop]) === 2 && await count(`select count(*) n from public.customer_shares where customer_id = $1 and active`, [shop]) === 0, "... and takes everyone off (switched off, never deleted)");
+  });
+  await as(A, async () => {
+    ok((await sees(shop)).orders === 0, "taken off: Sreymom no longer sees it, not even the order she made");
+  });
+  await as(users.owner, async () => {
+    await db.query(`update public.customers set salesperson_id = $2 where id = $1`, [shop, A]);
+  });
+  await as(B, async () => { ok((await sees(shop)).customer === 0 && (await sees(shop)).orders === 0, "the owner gives the customer to Sreymom: Bopha no longer sees it or its orders"); });
+  await as(A, async () => { ok((await sees(shop)).orders === 3, "... Sreymom sees all its orders"); });
+  ok((await who(soldB)) === "Bopha Lim" && (await who(soldA)) === "Bopha Lim + Sreymom Kim (shared)", "whose sale the old orders were does not change");
+
+  // ---- the walk-in customer is for everyone
+  const walkIn = (await db.query(`select id from public.customers where for_everyone`)).rows;
+  ok(walkIn.length === 1, "the walk-in customer is the only one for everyone");
+  let walkB, walkDraftB;
+  await as(B, async () => { walkB = await newOrder(walkIn[0].id, true); walkDraftB = await newOrder(walkIn[0].id); });
+  await as(A, async () => {
+    const mine = await newOrder(walkIn[0].id, true);
+    ok((await count(`select count(*) n from public.orders where id = $1`, [mine])) === 1 && (await count(`select count(*) n from public.orders where id = any($1)`, [[walkB, walkDraftB]])) === 0, "both sell to the walk-in customer, each sees only the walk-in orders they made");
+    ok(!!(await fails(`select public.confirm_order($1)`, [walkDraftB])), "... and can't confirm the other's");
+    ok((await db.query(`update public.customers set phone = '1' where for_everyone returning id`)).rows.length === 0, "sales can't edit the walk-in customer (no rows changed)");
+    ok(/open a customer to everyone/.test((await fails(`insert into public.customers (name, type, for_everyone) values ('QA Everyone', 'retail', true)`)) || ""), "sales can't add a customer for everyone");
+    ok(/open a customer to everyone/.test((await fails(`update public.customers set for_everyone = true where name = 'Angkor Petro Station'`)) || ""), "... or open their own to everyone");
+  });
+  ok((await who(walkB)) === "Bopha Lim", "a walk-in sale counts for whoever made it", await who(walkB));
+
+  // ---- for everyone and nobody
+  await as(users.owner, async () => {
+    const id = (await db.query(`insert into public.customers (name, type, salesperson_id, for_everyone) values ('QA Counter', 'retail', $1, true) returning id, salesperson_id`, [A])).rows[0];
+    ok(id.salesperson_id === null, "a customer for everyone is nobody's own");
+    ok(/already for everyone/.test((await fails(`select public.save_customer_shares($1, array[$2]::uuid[])`, [id.id, B])) || ""), "... and needs no sharing");
+    const nobody = (await db.query(`insert into public.customers (name, type, phone) values ('QA Nobody', 'retail', '011 222 333') returning id`)).rows[0].id;
+    ok((await who(await newOrder(nobody, true))) === "Chantha Meas", "a sale to a customer without a salesperson counts for whoever made it (the owner)");
+  });
+  await as(A, async () => {
+    ok(same((await db.query(`select * from public.customer_phone_owner('+85511222333')`)).rows, [{ salesperson: null }]), "a phone number of a customer without a salesperson: already a customer, no name");
+    ok(await count(`select count(*) n from public.customers where name = 'QA Nobody'`) === 0, "... which sales can't see");
+  });
+
+  // ---- someone leaves
+  await as(users.owner, async () => { await db.query(`select public.save_customer_shares($1, array[$2]::uuid[])`, [shop, B]); });
+  await db.query(`update public.profiles set active = false where id = $1`, [A]);
+  await as(B, async () => {
+    const id = await newOrder(shop, true);
+    ok((await who(id)) === "Bopha Lim", "when Sreymom has left, a sale to her shared customer counts for the ones who stay", await who(id));
+  });
+  await db.query(`update public.profiles set active = true where id = $1`, [A]);
+
+  // ---- addresses: Google Maps links only
+  await as(A, async () => {
+    const link = (url) => fails(`update public.customers set map_url = $1 where name = 'Angkor Petro Station'`, [url]);
+    const good = ["https://maps.app.goo.gl/AbC123", "https://goo.gl/maps/xyz", "https://www.google.com/maps/search/?api=1&query=11.55,104.91", "https://www.google.com.kh/maps/place/Phsar+Thmei", "https://maps.google.com/?q=11.55,104.91", null];
+    const bad = ["javascript:alert(1)", "http://www.google.com/maps", "https://google.evil.com/maps", "https://evil.com/?https://maps.app.goo.gl/x", "https://www.google.com/search?q=x", "https://maps.app.goo.gl.evil.com/x", "https://maps.app.goo.gl/a b"];
+    const refused = [], accepted = [];
+    for (const u of good) if (await link(u)) refused.push(u);
+    for (const u of bad) if (!(await link(u))) accepted.push(u);
+    ok(!refused.length && !accepted.length, `${good.length - 1} kinds of Google Maps link are accepted, ${bad.length} others refused`, JSON.stringify({ refused, accepted }));
+  });
+
+  // ---- names for sales staff; nothing for the others
+  await as(A, async () => {
+    const names = (await db.query(`select full_name, role from public.salespeople_names()`)).rows.map((r) => `${r.full_name}:${r.role}`).join(", ");
+    ok(names === "Bopha Lim:staff_sales, Chantha Meas:owner, Sreymom Kim:staff_sales, Vannak Sok:manager", "sales reads the names of the people who sell (not ops, not people who left)", names);
+    ok(await count(`select count(*) n from public.profiles`) === 1, "... still no other profile");
+    for (const fn of [`public.sale_belongs_to(gen_random_uuid(), auth.uid())`, `public.sales_may_use_order(gen_random_uuid(), auth.uid(), gen_random_uuid())`, `public.phone_key('1')`]) ok(!!(await fails(`select ${fn}`)), `internal ${fn.split("(")[0].slice(7)}() not callable`);
+    ok(!!(await fails(`insert into public.order_salespeople (order_id, salesperson_id, shared) values ($1, auth.uid(), false)`, [soldB])), "nobody writes whose sale it was directly");
+  });
+  await as(users.ops, async () => {
+    ok((await db.query(`select * from public.salespeople_names()`)).rows.length === 0 && (await db.query(`select * from public.customer_phone_owner('012 345 678')`)).rows.length === 0, "ops gets no names and no phone numbers");
+    ok(await count(`select count(*) n from public.customer_shares`) === 0 && await count(`select count(*) n from public.order_salespeople`) === 0, "... no shares and no sales");
+    ok(await count(`select count(*) n from public.orders`) > 0, "... and still sees the facility's orders");
+  });
+  await asAnon(async () => {
+    ok(!!(await fails(`select * from public.customer_shares`)) && !!(await fails(`select * from public.order_salespeople`)), "anonymous reads neither table");
+    ok(!!(await fails(`select * from public.customer_phone_owner('012 345 678')`)) && !!(await fails(`select * from public.salespeople_names()`)) && !!(await fails(`select public.my_customer_ids()`)), "anonymous calls none of the new functions");
+  });
+}
 
 // ---------------------------------------------------------------- order numbers without gaps (Phase 8)
 console.log("\nORDER NUMBERS");

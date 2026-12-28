@@ -85,14 +85,56 @@ export type Database = {
         }
         Relationships: []
       }
+      customer_shares: {
+        Row: {
+          active: boolean
+          customer_id: string
+          id: string
+          salesperson_id: string
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          customer_id: string
+          id?: string
+          salesperson_id: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          customer_id?: string
+          id?: string
+          salesperson_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_shares_customer_id_fkey"
+            columns: ["customer_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "customer_shares_salesperson_id_fkey"
+            columns: ["salesperson_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customers: {
         Row: {
           active: boolean
+          address: string | null
           area: string | null
           created_at: string
           credit_currency: Database["public"]["Enums"]["currency_code"]
           credit_limit: number
+          for_everyone: boolean
           id: string
+          map_url: string | null
           name: string
           notes: string | null
           phone: string | null
@@ -103,11 +145,14 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          address?: string | null
           area?: string | null
           created_at?: string
           credit_currency?: Database["public"]["Enums"]["currency_code"]
           credit_limit?: number
+          for_everyone?: boolean
           id?: string
+          map_url?: string | null
           name: string
           notes?: string | null
           phone?: string | null
@@ -118,11 +163,14 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          address?: string | null
           area?: string | null
           created_at?: string
           credit_currency?: Database["public"]["Enums"]["currency_code"]
           credit_limit?: number
+          for_everyone?: boolean
           id?: string
+          map_url?: string | null
           name?: string
           notes?: string | null
           phone?: string | null
@@ -260,6 +308,45 @@ export type Database = {
             columns: ["tank_id"]
             isOneToOne: false
             referencedRelation: "tanks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      order_salespeople: {
+        Row: {
+          created_at: string
+          id: string
+          order_id: string
+          salesperson_id: string
+          shared: boolean
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          order_id: string
+          salesperson_id: string
+          shared: boolean
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          order_id?: string
+          salesperson_id?: string
+          shared?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_salespeople_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_salespeople_salesperson_id_fkey"
+            columns: ["salesperson_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -909,6 +996,10 @@ export type Database = {
         }
         Returns: string
       }
+      customer_phone_owner: {
+        Args: { p_phone: string }
+        Returns: { salesperson: string | null }[]
+      }
       current_facility_id: { Args: never; Returns: string }
       current_user_role: {
         Args: never
@@ -941,6 +1032,18 @@ export type Database = {
           p_reference?: string
         }
         Returns: string
+      }
+      salespeople_names: {
+        Args: never
+        Returns: {
+          full_name: string
+          id: string
+          role: Database["public"]["Enums"]["user_role"]
+        }[]
+      }
+      save_customer_shares: {
+        Args: { p_customer_id: string; p_salesperson_ids: string[] }
+        Returns: undefined
       }
       start_batch: { Args: { p_batch_id: string }; Returns: undefined }
       today_kh: { Args: never; Returns: string }
