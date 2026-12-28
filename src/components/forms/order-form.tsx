@@ -19,9 +19,9 @@ import { type Currency, formatLitres, formatMoney, formatQty, formatRate, format
 import { availableAt, biggestBox, boxPriceFor, isFuel, productName } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { type OrderFormValues, type OrderInput, orderFormSchema } from "@/lib/validation/sales";
-import { CustomerDialog } from "./catalog-dialogs";
+import { CustomerDialog } from "./customer-dialog";
 import { CustomerPicker } from "./customer-picker";
-import type { CustomerOption, FacilityOption, ProductOption, StockOption, TankOption } from "./types";
+import type { CustomerOption, FacilityOption, Me, ProductOption, Salesperson, StockOption, TankOption } from "./types";
 
 type Output = z.output<typeof orderFormSchema>;
 type Sellable = ProductOption & { orderPrice: number };
@@ -65,8 +65,8 @@ export function OrderForm({
   showStock,
   showTanks: tanksShown,
   canDiscount,
-  salespeople,
-  userId,
+  people,
+  me,
 }: {
   customers: CustomerOption[];
   /** Used only with showStock. */
@@ -86,10 +86,10 @@ export function OrderForm({
   showTanks: boolean;
   /** Owner and manager only: discounts and typed prices (the database refuses both from anyone else). */
   canDiscount: boolean;
-  /** Owner and manager: who can look after a new customer. */
-  salespeople?: { id: string; name: string }[];
+  /** Who can look after a new customer. */
+  people: Salesperson[];
   /** The signed-in user: their customers are listed first. */
-  userId?: string | null;
+  me: Me;
 }) {
   // Tank choices only ever appear together with the stock (FEATURES.stock and FEATURES.tanks).
   const showTanks = showStock && tanksShown;
@@ -258,12 +258,13 @@ export function OrderForm({
               customers={customers}
               value={customerId}
               onChange={(id) => form.setValue("customer_id", id, { shouldValidate: true })}
-              mineId={userId}
+              mineId={me.id}
               invalid={Boolean(errors.customer_id)}
-              labels={{ choose: t("chooseCustomer"), search: t("searchCustomers"), noMatch: t("noCustomerMatch"), mine: t("myCustomer") }}
+              labels={{ choose: t("chooseCustomer"), search: t("searchCustomers"), noMatch: t("noCustomerMatch"), mine: t("myCustomer"), shared: t("sharedCustomer") }}
             />
             <CustomerDialog
-              salespeople={salespeople}
+              people={people}
+              me={me}
               existing={customers}
               triggerLabel={
                 <>

@@ -9,8 +9,9 @@ import type { CustomerOption } from "./types";
 
 /**
  * Searchable customer field for the order screen: type part of a name, phone
- * number or area. "Walk-in" customers come first, then the signed-in
- * salesperson's own customers, then everyone else (all are allowed).
+ * number or area. The walk-in customer (for everyone) comes first, then the
+ * signed-in person's own and shared customers, then the rest (an owner or
+ * manager sees them all, sales staff only their own and shared ones).
  */
 export function CustomerPicker({
   customers,
@@ -23,10 +24,10 @@ export function CustomerPicker({
   customers: CustomerOption[];
   value: string;
   onChange: (id: string) => void;
-  /** The signed-in user: their customers are listed right after walk-ins. */
+  /** The signed-in user: their customers are listed right after the walk-in. */
   mineId?: string | null;
   invalid?: boolean;
-  labels: { choose: string; search: string; noMatch: string; mine: string };
+  labels: { choose: string; search: string; noMatch: string; mine: string; shared: string };
 }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -36,7 +37,9 @@ export function CustomerPicker({
 
   const needle = query.trim().toLowerCase();
   const digits = needle.replace(/\D/g, "");
-  const rank = (c: CustomerOption) => (/walk-?in/i.test(c.name) ? 0 : mineId && c.salespersonId === mineId ? 1 : 2);
+  const isMine = (c: CustomerOption) => Boolean(mineId) && (c.salespersonId === mineId || c.sharedWith.includes(mineId as string));
+  const rank = (c: CustomerOption) => (c.forEveryone ? 0 : isMine(c) ? 1 : 2);
+  const tag = (c: CustomerOption) => (!isMine(c) ? null : c.sharedWith.length ? labels.shared : labels.mine);
   const matches = customers
     .filter(
       (c) =>
@@ -129,7 +132,7 @@ export function CustomerPicker({
                   ) : null}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
-                  {mineId && c.salespersonId === mineId ? <span className="text-[11px] text-muted-foreground">{labels.mine}</span> : null}
+                  {tag(c) ? <span className="text-[11px] text-muted-foreground">{tag(c)}</span> : null}
                   {c.id === value ? <CheckIcon className="size-4" /> : null}
                 </span>
               </li>

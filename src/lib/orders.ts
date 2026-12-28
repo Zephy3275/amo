@@ -38,6 +38,8 @@ export type OrderBundle = {
   payments: OrderPayment[];
   movements: { id: string; type: string; qty: number; createdAt: string; tank: string | null; unit: "L" | "unit" | null }[];
   createdByName: string | null;
+  /** Where the customer is: an address, a Google Maps link, or neither. */
+  customerPlace: { address: string | null; mapUrl: string | null };
 };
 
 /** The rate an order's prices were converted at, when at least one line was converted. */
@@ -52,7 +54,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
   if (!row) return null;
   const order = toOrderBalance(row);
 
-  const [itemsRes, paymentsRes, movesRes, creatorRes] = await Promise.all([
+  const [itemsRes, paymentsRes, movesRes, creatorRes, customerRes, namesRes] = await Promise.all([
     db
       .from("order_items")
       .select("id, qty, unit_price, line_total, pack_size, is_sample, product:products(name_en, name_km, unit, currency), tank:tanks(code)")
@@ -60,7 +62,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
       .order("id"),
     db
       .from("payments")
-      .select("id, amount, currency, method, reference, paid_at, voided_at, void_reason, receiver:profiles(full_name)")
+      .select("id, amount, currency, method, reference, paid_at, received_by, voided_at, void_reason, receiver:profiles(full_name)")
       .eq("order_id", id)
       .order("paid_at"),
     // Stock movements are shown only with stock (FEATURES.stock).
@@ -74,7 +76,11 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
           .order("created_at")
       : Promise.resolve({ data: [] as never[] }),
     order.createdBy ? db.from("profiles").select("full_name").eq("id", order.createdBy).maybeSingle() : Promise.resolve({ data: null }),
+    db.from("customers").select("address, map_url").eq("id", order.customerId).maybeSingle(),
+    // Sales staff can't read other people's profiles; on a shared customer they still see who made the order.
+    db.rpc("salespeople_names"),
   ]);
+  const nameOf = new Map((namesRes.data ?? []).map((p) => [p.id, p.full_name]));
 
   return {
     order,
@@ -101,7 +107,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
       paidAt: p.paid_at,
       voidedAt: p.voided_at,
       voidReason: p.void_reason,
-      receivedBy: p.receiver?.full_name ?? null,
+      receivedBy: p.receiver?.full_name ?? nameOf.get(p.received_by) ?? null,
     })),
     movements: (movesRes.data ?? []).map((m) => ({
       id: m.id,
@@ -111,6 +117,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
       tank: m.from_tank?.code ?? m.to_tank?.code ?? null,
       unit: m.product?.unit ?? null,
     })),
-    createdByName: creatorRes.data?.full_name ?? null,
+    createdByName: creatorRes.data?.full_name ?? nameOf.get(order.createdBy ?? "") ?? null,
+    customerPlace: { address: customerRes.data?.address ?? null, mapUrl: customerRes.data?.map_url ?? null },
   };
 }

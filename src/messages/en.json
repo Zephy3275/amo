@@ -35,7 +35,9 @@
     "today": "Today",
     "noData": "Nothing here yet",
     "optional": "optional",
-    "saving": "Saving…"
+    "saving": "Saving…",
+    "name": "Name",
+    "editNamed": "Edit {name}"
   },
   "login": {
     "title": "Sign in",
@@ -144,7 +146,8 @@
     "listPrice": "List price {price}",
     "priceChanges": "Price set on each order",
     "boxStep": "From {n} boxes {price}",
-    "boxesTogether": "{n} boxes of this size in total"
+    "boxesTogether": "{n} boxes of this size in total",
+    "sharedCustomer": "Shared"
   },
   "payment": {
     "title": "Record payment",
@@ -225,5 +228,47 @@
     "wrongCurrent": "Your current password is wrong",
     "changed": "Password changed. Use the new one next time you sign in.",
     "failed": "The password could not be changed. Please try again."
+  },
+  "menu": {
+    "customers": "Customers"
+  },
+  "customers": {
+    "add": "Add customer",
+    "edit": "Edit customer",
+    "phone": "Phone",
+    "twin": "Already a customer: {name}",
+    "takenBy": "Already {name}'s customer",
+    "taken": "Already a customer",
+    "lookedAfterBy": "Looked after by",
+    "nobody": "Nobody (owner and managers only)",
+    "everyone": "Everyone (walk-in)",
+    "leftPerson": "Someone who left",
+    "sharedWith": "Shared with",
+    "sharedHint": "They see this customer and its orders too, and every sale counts for all of them.",
+    "sharedLocked": "Only the owner or a manager can take someone off.",
+    "sharedByName": "{name}'s customer, shared with you",
+    "noColleagues": "This customer is yours.",
+    "area": "Area",
+    "areaHint": "e.g. district or market",
+    "address": "Address",
+    "addressHint": "A tap on it opens Google Maps",
+    "mapLink": "Google Maps link",
+    "mapHint": "In Google Maps: Share, then Copy link",
+    "useLocation": "Use my location",
+    "locating": "Finding you…",
+    "locationFailed": "Your location could not be found. Allow it in the browser, or paste a link.",
+    "termsField": "Payment terms (days)",
+    "termsHint": "0 = due on confirmation (the default)",
+    "mySubtitle": "Your customers, and the ones shared with you.",
+    "empty": "No customers yet. Add your first one.",
+    "sharedWithNames": "Shared with {names}",
+    "map": "Map",
+    "noPhone": "No phone number"
+  },
+  "customerTypes": {
+    "company": "Company",
+    "station": "Fuel station",
+    "reseller": "Reseller",
+    "retail": "Retail"
   }
 }

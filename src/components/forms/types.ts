@@ -44,7 +44,25 @@ export type TankOption = {
   active: boolean;
 };
 
-export type CustomerOption = { id: string; name: string; phone: string | null; type: string; area: string | null; salespersonId: string | null };
+/** Someone who can look after customers: an active owner, manager or salesperson. */
+export type Salesperson = { id: string; name: string; role: "owner" | "manager" | "staff_sales" };
+
+/** The signed-in person on the customer forms. `boss`: an owner or manager, who may give a customer to anyone. */
+export type Me = { id: string; boss: boolean };
+
+export type CustomerOption = {
+  id: string;
+  name: string;
+  phone: string | null;
+  type: string;
+  area: string | null;
+  /** Whose customer it is. */
+  salespersonId: string | null;
+  /** Who else looks after it. */
+  sharedWith: string[];
+  /** The walk-in customer: everyone sells to it, and it is listed first. */
+  forEveryone: boolean;
+};
 
 /** Stock of one product at one facility (litres or units), from the product_stock view. */
 export type StockOption = { productId: string; facilityId: string; qty: number };

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { linkIn, MAP_LINK } from "@/lib/maps";
 import {
   checkbox,
   currency,
@@ -125,8 +126,16 @@ export const customerSchema = z.object({
   active: checkbox,
   /** Sales area, e.g. a district or market. */
   area: optionalText(120),
-  /** Who looks after the customer; a salesperson's own new customers are theirs (database rule). */
-  salesperson_id: optionalId,
+  address: optionalText(300),
+  /** A Google Maps link, also when pasted together with other text. */
+  map_url: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() !== "" ? linkIn(v) : undefined),
+    z.string().max(500, "That link is too long").regex(MAP_LINK, "Paste a link from Google Maps (Share, then Copy link)").optional(),
+  ),
+  /** Whose customer it is: a person, or "everyone" (walk-in). Only an owner or manager chooses; a salesperson's new customers are theirs. */
+  salesperson_id: z.preprocess((v) => (v === "" || v == null ? undefined : v), z.union([z.literal("everyone"), z.uuid()], { error: "Choose a salesperson" }).optional()),
+  /** Who else looks after it. */
+  shared_with: z.array(z.uuid()).max(50).default([]),
 });
 
 export type FacilityInput = z.infer<typeof facilitySchema>;

@@ -10,7 +10,7 @@ export const metadata = { title: "New order" };
 export default async function NewOrderPage() {
   const user = await requireRole("owner", "manager");
   const db = await createClient();
-  const [opts, salespeople] = await Promise.all([loadFormOptions(db, { withCustomers: true, withStock: FEATURES.stock }), loadSalespeople(db)]);
+  const [opts, people] = await Promise.all([loadFormOptions(db, { withCustomers: true, withStock: FEATURES.stock }), loadSalespeople(db)]);
   return (
     <>
       <PageHeader
@@ -34,8 +34,8 @@ export default async function NewOrderPage() {
         showStock={FEATURES.stock}
         showTanks={FEATURES.tanks}
         canDiscount
-        salespeople={salespeople}
-        userId={user.id}
+        people={people}
+        me={{ id: user.id, boss: true }}
       />
     </>
   );

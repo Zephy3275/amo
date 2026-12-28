@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, PrinterIcon } from "lucide-react";
+import { ArrowLeftIcon, MapPinIcon, PhoneIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { OrderActions } from "@/components/forms/order-actions";
@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FEATURES } from "@/lib/features";
 import { formatDate, formatDateTime, formatLineQty, formatMoney, formatQty, formatRate, formatUnitPrice } from "@/lib/format";
+import { mapHref } from "@/lib/maps";
 import { conversionRate, type OrderBundle } from "@/lib/orders";
+import { telHref } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 /** Order page shared by /admin/orders/[id] and /staff/orders/[id]. */
@@ -33,7 +35,10 @@ export async function OrderDetail({
   const tc = await getTranslations("common");
   const ts = await getTranslations("status");
   const tp = await getTranslations("payment");
-  const { order, items, payments, movements, createdByName } = bundle;
+  const tcu = await getTranslations("customers");
+  const { order, items, payments, movements, createdByName, customerPlace } = bundle;
+  const tel = telHref(order.customerPhone);
+  const map = mapHref(customerPlace);
   const rate = conversionRate(bundle);
   const payable = (order.status === "confirmed" || order.status === "delivered") && order.balance > 0;
   const statusLabels = {
@@ -62,6 +67,20 @@ export async function OrderDetail({
               .join(" · ")}
             {createdByName ? ` · ${t("createdBy")} ${createdByName}` : ""}
           </p>
+          {tel || map ? (
+            <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-sm" data-qa="customer-contact">
+              {tel ? (
+                <a href={tel} className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline">
+                  <PhoneIcon className="size-4 text-muted-foreground" /> {order.customerPhone}
+                </a>
+              ) : null}
+              {map ? (
+                <a href={map} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline">
+                  <MapPinIcon className="size-4 text-muted-foreground" /> {customerPlace.address ?? tcu("map")}
+                </a>
+              ) : null}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <OrderActions orderId={order.id} code={order.code} status={order.status} canCancelConfirmed={canCancelConfirmed} />

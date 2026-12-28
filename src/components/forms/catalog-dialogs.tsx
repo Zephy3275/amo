@@ -6,10 +6,9 @@ import { Field } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Textarea } from "@/components/ui/textarea";
-import { saveCustomer, saveFacility, saveProduct, saveTank, setExchangeRate, setProductActive } from "@/lib/actions/catalog";
+import { saveFacility, saveProduct, saveTank, setExchangeRate, setProductActive } from "@/lib/actions/catalog";
 import { FEATURES } from "@/lib/features";
-import { type Currency, CUSTOMER_TYPE_LABELS, FACILITY_TYPE_LABELS, type ProductUnit } from "@/lib/format";
+import { type Currency, FACILITY_TYPE_LABELS, type ProductUnit } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CheckboxField, FormDialog } from "./form-dialog";
 import type { BoxOption, FacilityOption } from "./types";
@@ -424,110 +423,6 @@ export function TankDialog({
             </Field>
           </div>
           <CheckboxField name="active" label="Active" defaultChecked={tank?.active ?? true} />
-        </>
-      )}
-    </FormDialog>
-  );
-}
-
-// ---------------------------------------------------------------- customer
-export type CustomerRow = {
-  id: string;
-  name: string;
-  phone: string | null;
-  type: string;
-  termsDays: number;
-  notes: string | null;
-  active: boolean;
-  area: string | null;
-  salespersonId: string | null;
-};
-
-const digitsOf = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "");
-
-export function CustomerDialog({
-  customer,
-  salespeople,
-  onSaved,
-  triggerLabel,
-  triggerVariant,
-  triggerSize,
-  triggerClassName,
-  existing,
-}: {
-  customer?: CustomerRow;
-  /** Owner and manager: who can look after a customer. Without it there is no salesperson field (a salesperson's own new customers are theirs). */
-  salespeople?: { id: string; name: string }[];
-  /** After saving, with the customer's id (the order screen selects it). */
-  onSaved?: (id: string) => void;
-  /** Customers already there: warn when a phone number already belongs to one of them. */
-  existing?: { id: string; name: string; phone: string | null }[];
-  triggerLabel?: React.ReactNode;
-  triggerVariant?: React.ComponentProps<typeof Button>["variant"];
-  triggerSize?: React.ComponentProps<typeof Button>["size"];
-  triggerClassName?: string;
-}) {
-  const [phone, setPhone] = useState(customer?.phone ?? "");
-  const typed = digitsOf(phone);
-  const twin = typed.length >= 6 ? existing?.find((c) => c.id !== customer?.id && digitsOf(c.phone) === typed) : undefined;
-  return (
-    <FormDialog
-      title={customer ? `Edit ${customer.name}` : "Add customer"}
-      triggerLabel={triggerLabel ?? (customer ? <PencilIcon /> : <><PlusIcon /> Add Customer</>)}
-      triggerVariant={triggerVariant ?? (customer ? "ghost" : "default")}
-      triggerAriaLabel={customer ? "Edit customer" : undefined}
-      triggerSize={triggerSize ?? (customer ? "icon-sm" : "lg")}
-      triggerClassName={triggerClassName}
-      action={saveCustomer}
-      onSuccess={(data) => {
-        if (!customer) setPhone("");
-        if (data?.id) onSaved?.(data.id);
-      }}
-    >
-      {(err) => (
-        <>
-          {customer ? <input type="hidden" name="id" value={customer.id} /> : null}
-          <Field label="Name" error={err("name")}>
-            <Input name="name" defaultValue={customer?.name} required />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Phone" optional error={err("phone")} hint={twin ? `Already a customer: ${twin.name}` : undefined}>
-              <Input name="phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />
-            </Field>
-            <Field label="Type" error={err("type")}>
-              <NativeSelect name="type" defaultValue={customer?.type ?? "company"}>
-                {Object.entries(CUSTOMER_TYPE_LABELS).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-          </div>
-          <div className={cn("grid gap-3", salespeople ? "grid-cols-2" : "grid-cols-1")}>
-            <Field label="Area" optional error={err("area")} hint="e.g. district or market">
-              <Input name="area" defaultValue={customer?.area ?? ""} />
-            </Field>
-            {salespeople ? (
-              <Field label="Salesperson" optional error={err("salesperson_id")}>
-                <NativeSelect name="salesperson_id" defaultValue={customer?.salespersonId ?? ""}>
-                  <option value="">—</option>
-                  {salespeople.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </Field>
-            ) : null}
-          </div>
-          <Field label="Payment terms (days)" error={err("terms_days")} hint="0 = due on confirmation (the default)">
-            <Input name="terms_days" type="number" min={0} max={365} defaultValue={customer?.termsDays ?? 0} />
-          </Field>
-          <Field label="Notes" optional error={err("notes")}>
-            <Textarea name="notes" defaultValue={customer?.notes ?? ""} rows={2} />
-          </Field>
-          <CheckboxField name="active" label="Active" defaultChecked={customer?.active ?? true} />
         </>
       )}
     </FormDialog>

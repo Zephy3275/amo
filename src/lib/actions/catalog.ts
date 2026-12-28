@@ -4,6 +4,7 @@ import { authorize } from "@/lib/auth";
 import { type ActionResult, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { formatRate, khDate } from "@/lib/format";
 import { createClient, type DB } from "@/lib/db/server";
+import { isWholePhone } from "@/lib/phone";
 import { customerSchema, exchangeRateSchema, facilitySchema, type ProductInput, productSchema, tankSchema } from "@/lib/validation/catalog";
 import { formToObject } from "@/lib/validation/common";
 import { revalidateAll } from "./revalidate";
@@ -167,22 +168,59 @@ export async function saveTank(formData: FormData): Promise<ActionResult> {
 export async function saveCustomer(formData: FormData): Promise<ActionResult<{ id: string }>> {
   const auth = await authorize("owner", "manager", "staff_sales");
   if (!auth.ok) return auth;
-  const parsed = customerSchema.safeParse(formToObject(formData));
+  const parsed = customerSchema.safeParse({ ...formToObject(formData), shared_with: formData.getAll("shared_with") });
   if (!parsed.success) return fromZodError(parsed.error);
 
-  const { id, salesperson_id, ...v } = parsed.data;
-  // Owner and manager choose the salesperson; a salesperson's own new
+  const { id, salesperson_id, shared_with, ...v } = parsed.data;
+  // Owner and manager choose whose customer it is; a salesperson's own new
   // customers are theirs (the database sets it and refuses anything else).
-  const assign = auth.user.profile.role === "staff_sales" ? {} : { salesperson_id: salesperson_id ?? null };
-  const row = { ...v, phone: v.phone ?? null, notes: v.notes ?? null, area: v.area ?? null, ...assign };
+  const boss = auth.user.profile.role !== "staff_sales";
+  const everyone = salesperson_id === "everyone";
+  const assign = boss ? { salesperson_id: everyone ? null : (salesperson_id ?? null), for_everyone: everyone } : {};
+  const row = {
+    ...v,
+    phone: v.phone ?? null,
+    notes: v.notes ?? null,
+    area: v.area ?? null,
+    address: v.address ?? null,
+    map_url: v.map_url ?? null,
+    ...assign,
+  };
   const db = await createClient();
   const { data, error } = id
-    ? await db.from("customers").update(row).eq("id", id).select("id").single()
-    : await db.from("customers").insert(row).select("id").single();
+    ? await db.from("customers").update(row).eq("id", id).select("id, salesperson_id, for_everyone").single()
+    : await db.from("customers").insert(row).select("id, salesperson_id, for_everyone").single();
   if (error) return fromDbError(error);
 
+  // Who else looks after it: the owner and managers decide, or the salesperson whose customer it is.
+  const message = id ? "Customer updated" : "Customer added";
+  if ((boss || data.salesperson_id === auth.user.id) && (id || shared_with.length)) {
+    const { error: shareError } = await db.rpc("save_customer_shares", {
+      p_customer_id: data.id,
+      p_salesperson_ids: data.for_everyone ? [] : shared_with,
+    });
+    if (shareError) {
+      // The customer itself is saved: close the form, or saving again would add it twice.
+      revalidateAll();
+      return success(`${message}, but the sharing was not changed: ${fromDbError(shareError).error}`, { id: data.id });
+    }
+  }
+
   revalidateAll();
-  return success(id ? "Customer updated" : "Customer added", { id: data.id });
+  return success(message, { id: data.id });
+}
+
+/**
+ * Sales staff only see their own customers, so the form asks here whether a
+ * phone number is already someone else's. Answers with that person's name at
+ * most (null: a customer nobody in particular looks after).
+ */
+export async function whoseCustomer(phone: string): Promise<{ taken: boolean; name: string | null }> {
+  const auth = await authorize("owner", "manager", "staff_sales");
+  if (!auth.ok || typeof phone !== "string" || !isWholePhone(phone)) return { taken: false, name: null };
+  const db = await createClient();
+  const { data } = await db.rpc("customer_phone_owner", { p_phone: phone.slice(0, 40) });
+  return data?.length ? { taken: true, name: data[0].salesperson } : { taken: false, name: null };
 }
 
 /**

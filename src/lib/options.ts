@@ -1,5 +1,6 @@
 import type { DB } from "@/lib/db/server";
-import type { BoxOption, CustomerOption, FacilityOption, ProductOption, StockOption, TankOption } from "@/components/forms/types";
+import type { BoxOption, CustomerOption, FacilityOption, ProductOption, Salesperson, StockOption, TankOption } from "@/components/forms/types";
+import type { CustomerRow } from "@/components/forms/customer-dialog";
 import { fetchProductStock, fetchTankLevels, type TankLevel } from "@/lib/data";
 
 export function toTankOption(t: TankLevel): TankOption {
@@ -41,15 +42,35 @@ export async function fetchProductBoxes(db: DB): Promise<Map<string, BoxOption[]
   return byProduct;
 }
 
-/** Owner and manager: who can look after a customer (active owners, managers and salespeople). */
-export async function loadSalespeople(db: DB): Promise<{ id: string; name: string }[]> {
-  const { data } = await db
-    .from("profiles")
-    .select("id, full_name, role")
-    .eq("active", true)
-    .in("role", ["owner", "manager", "staff_sales"])
-    .order("full_name");
-  return (data ?? []).map((p) => ({ id: p.id, name: p.full_name }));
+const CUSTOMER_COLUMNS =
+  "id, name, phone, type, terms_days, notes, active, area, address, map_url, salesperson_id, for_everyone, shares:customer_shares(salesperson_id)";
+
+/** Customers with everything their form needs, by name. RLS decides which: sales staff get their own, shared ones and the walk-in. */
+export async function fetchCustomers(db: DB): Promise<CustomerRow[]> {
+  const { data, error } = await db.from("customers").select(CUSTOMER_COLUMNS).eq("shares.active", true).order("name");
+  if (error) throw new Error(`customers: ${error.message}`);
+  return data.map((c) => ({
+    id: c.id,
+    name: c.name,
+    phone: c.phone,
+    type: c.type,
+    termsDays: c.terms_days,
+    notes: c.notes,
+    active: c.active,
+    area: c.area,
+    address: c.address,
+    mapUrl: c.map_url,
+    salespersonId: c.salesperson_id,
+    sharedWith: c.shares.map((s) => s.salesperson_id),
+    forEveryone: c.for_everyone,
+  }));
+}
+
+/** Who can look after a customer: active owners, managers and salespeople. Sales staff may read these names too. */
+export async function loadSalespeople(db: DB): Promise<Salesperson[]> {
+  const { data, error } = await db.rpc("salespeople_names");
+  if (error) throw new Error(`salespeople_names: ${error.message}`);
+  return (data ?? []).map((p) => ({ id: p.id, name: p.full_name, role: p.role as Salesperson["role"] }));
 }
 
 /**
@@ -72,11 +93,13 @@ export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean; w
     withStock ? fetchTankLevels(db) : Promise.resolve([]),
     withStock ? fetchProductStock(db) : Promise.resolve({ total: new Map<string, number>(), byFacility: new Map<string, { facilityId: string; qty: number }[]>() }),
     opts.withCustomers
-      ? db.from("customers").select("id, name, phone, type, area, salesperson_id").eq("active", true).order("name")
-      : Promise.resolve({
-          data: [] as { id: string; name: string; phone: string | null; type: string; area: string | null; salesperson_id: string | null }[],
-          error: null,
-        }),
+      ? db
+          .from("customers")
+          .select("id, name, phone, type, area, salesperson_id, for_everyone, shares:customer_shares(salesperson_id)")
+          .eq("active", true)
+          .eq("shares.active", true)
+          .order("name")
+      : Promise.resolve({ data: [], error: null }),
     db.from("exchange_rates").select("khr_per_usd").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
@@ -109,6 +132,8 @@ export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean; w
     type: c.type,
     area: c.area,
     salespersonId: c.salesperson_id,
+    sharedWith: c.shares.map((s) => s.salesperson_id),
+    forEveryone: c.for_everyone,
   }));
   /** Riel per dollar for new orders; null until the owner or manager sets one. */
   const khrPerUsd = rateRes.data ? Number(rateRes.data.khr_per_usd) : null;
