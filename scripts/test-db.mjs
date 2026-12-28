@@ -610,6 +610,103 @@ await asAnon(async () => {
   ok(!!(await fails(`select * from public.product_boxes`)), "anonymous cannot read box sizes");
 });
 
+// ---------------------------------------------------------------- prices by quantity, boxes only (Phase 8b, part A)
+console.log("\nPRICES BY QUANTITY");
+// Made-up prices in the shape of the owner's list, in dollars per box: [bottles, price, [[from this many boxes, price], ...]].
+const BOX_LIST = {
+  "P4T-1L": { name: "Premium 4T 10W-40 1L", boxes: [[6, 25, []], [12, 50, []], [24, 100, [[21, 96], [51, 94]]]], totals: { 1: 100, 20: 2000, 21: 2016, 25: 2400, 50: 4800, 51: 4794 } },
+  "P4T-08L": { name: "Premium 4T 10W-40 0.8L", boxes: [[6, 21, []], [12, 41, []], [24, 80, [[21, 77], [51, 75]]]], totals: { 1: 80, 20: 1600, 21: 1617, 25: 1925, 50: 3850, 51: 3825 } },
+};
+const p4t = {}; // sku -> product id
+const boxId = async (productId, bottles) => (await db.query(`select id from public.product_boxes where product_id = $1 and bottles = $2`, [productId, bottles])).rows[0].id;
+const totalOf = async (orderId) => (await db.query(`select total::float as t from public.order_balances where order_id = $1`, [orderId])).rows[0].t;
+await as(users.owner, async () => {
+  for (const [sku, p] of Object.entries(BOX_LIST)) {
+    p4t[sku] = (await db.query(
+      `insert into public.products (sku, name_en, category, unit, sell_price, currency, boxes_only) values ($1, $2, 'Motorcycle', 'unit', 0, 'USD', true) returning id`, [sku, p.name])).rows[0].id;
+    for (const [bottles, price, steps] of p.boxes) {
+      const id = (await db.query(`insert into public.product_boxes (product_id, bottles, box_price) values ($1, $2, $3) returning id`, [p4t[sku], bottles, price])).rows[0].id;
+      for (const [from, stepPrice] of steps) await db.query(`insert into public.product_box_tiers (box_id, min_boxes, box_price) values ($1, $2, $3)`, [id, from, stepPrice]);
+    }
+  }
+  ok(await count(`select count(*) n from public.product_box_tiers`) === 4, "the owner adds two products sold in boxes only, with lower prices from 21 and 51 boxes");
+  const box24 = await boxId(p4t["P4T-1L"], 24);
+  ok(!!(await fails(`insert into public.product_box_tiers (box_id, min_boxes, box_price) values ($1, 1, 90)`, [box24])), "a lower price from 1 box is refused (that is the box price itself)");
+  ok(!!(await fails(`insert into public.product_box_tiers (box_id, min_boxes, box_price) values ($1, 21, 97)`, [box24])), "the same number of boxes twice is refused");
+  ok(!!(await fails(`insert into public.product_box_tiers (box_id, min_boxes, box_price) values ($1, 100, 0)`, [box24])), "a lower price of 0 is refused");
+  ok(!!(await fails(`delete from public.product_box_tiers`)), "price steps are never deleted (switched off instead)");
+  ok(!!(await fails(`update public.products set boxes_only = true where sku = 'DSL'`)), "a product sold by the litre can't be boxes only");
+  ok(await count(`select count(*) n from public.audit_log where table_name = 'product_box_tiers' and user_id = auth.uid()`) === 4, "price steps are audited");
+});
+
+await as(users.sales, async () => {
+  ok(await count(`select count(*) n from public.product_box_tiers`) === 4, "sales reads the price steps");
+  const box24 = await boxId(p4t["P4T-1L"], 24);
+  ok(!!(await fails(`insert into public.product_box_tiers (box_id, min_boxes, box_price) values ($1, 2, 1)`, [box24])), "sales cannot add a price step");
+  await db.query(`update public.product_box_tiers set box_price = 1`).catch(() => {});
+  ok(await count(`select count(*) n from public.product_box_tiers where box_price = 1`) === 0, "sales cannot change a price step (no rows changed)");
+
+  for (const [sku, p] of Object.entries(BOX_LIST)) {
+    const got = {};
+    for (const n of Object.keys(p.totals)) got[n] = await totalOf((await order7("USD", [{ product_id: p4t[sku], qty: Number(n), pack_size: 24 }])).rows[0].id);
+    ok(JSON.stringify(got) === JSON.stringify(p.totals), `${sku}: ${Object.entries(p.totals).map(([n, t]) => `${n} box${n === "1" ? "" : "es"} $${t.toLocaleString("en-US")}`).join(", ")}`, JSON.stringify(got));
+    const small = (await order7("USD", [{ product_id: p4t[sku], qty: 1, pack_size: 6 }, { product_id: p4t[sku], qty: 1, pack_size: 12 }])).rows[0].id;
+    const ups = (await lineOf(small)).map((l) => l.up).sort((a, b) => a - b);
+    ok(ups[0] === p.boxes[0][1] && ups[1] === p.boxes[1][1], `${sku}: a box of 6 is $${p.boxes[0][1]}, a box of 12 is $${p.boxes[1][1]}, both on one order`, JSON.stringify(ups));
+  }
+
+  const single = await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p4t["P4T-1L"], qty: 1 }])]);
+  ok(/sold in boxes only/.test(single || ""), "a single bottle of a boxes-only product is refused", single);
+  const free = (await order7("USD", [{ product_id: p4t["P4T-1L"], qty: 25, pack_size: 24 }, { product_id: p4t["P4T-1L"], qty: 1, is_sample: true }], true)).rows[0].id;
+  const fb = (await db.query(`select total::float t, units::float u, boxes::float bx, samples::float s, status from public.order_balances where order_id = $1`, [free])).rows[0];
+  ok(fb.t === 2400 && fb.u === 600 && fb.bx === 25 && fb.s === 1 && fb.status === "confirmed", "25 boxes and one free bottle: $2,400, 600 bottles sold, 25 boxes, 1 sample, confirmed", JSON.stringify(fb));
+
+  const riel = (await order7("KHR", [{ product_id: p4t["P4T-1L"], qty: 25, pack_size: 24 }])).rows[0].id;
+  const rl = (await lineOf(riel))[0];
+  ok(rl.up === 384000 && rl.lt === 9600000, "on a riel order the lower price converts at the order's rate ($96 x 4,000 = 384,000 riel a box)", JSON.stringify(rl));
+
+  const twice = await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p4t["P4T-1L"], qty: 15, pack_size: 24 }, { product_id: p4t["P4T-1L"], qty: 10, pack_size: 24 }])]);
+  ok(/already on this order in boxes of 24/.test(twice || ""), "the same box twice on one order is refused, so the step always sees all the boxes", twice);
+  const apart = (await order7("USD", [{ product_id: p4t["P4T-1L"], qty: 20, pack_size: 24 }, { product_id: p4t["P4T-1L"], qty: 1, pack_size: 24, is_sample: true }, { product_id: p4t["P4T-08L"], qty: 20, pack_size: 24 }])).rows[0].id;
+  ok((await totalOf(apart)) === 2000 + 1600, "a free box and another product don't count towards the lower price (20 + 20 boxes: $2,000 + $1,600)", String(await totalOf(apart)));
+
+  const draft = (await order7("USD", [{ product_id: p4t["P4T-1L"], qty: 20, pack_size: 24 }])).rows[0].id;
+  const setQty = async (n) => { await db.query(`update public.order_items set qty = $2 where order_id = $1`, [draft, n]); return totalOf(draft); };
+  const [t21, t51, t20] = [await setQty(21), await setQty(51), await setQty(20)];
+  ok(t21 === 2016 && t51 === 4794 && t20 === 2000, "changing the number of boxes on a draft re-prices the line, both ways", JSON.stringify([t21, t51, t20]));
+});
+
+await as(users.owner, async () => {
+  const before = (await db.query(`select i.id, i.unit_price::float up from public.order_items i where i.product_id = $1 order by i.id`, [p4t["P4T-1L"]])).rows;
+  const box24 = await boxId(p4t["P4T-1L"], 24);
+  await db.query(`update public.product_box_tiers set box_price = 97 where box_id = $1 and min_boxes = 21`, [box24]);
+  await db.query(`update public.product_box_tiers set active = false where box_id = $1 and min_boxes = 51`, [box24]);
+  ok((await totalOf((await order7("USD", [{ product_id: p4t["P4T-1L"], qty: 51, pack_size: 24 }])).rows[0].id)) === 4947, "the owner changes one step and switches the other off: 51 boxes now cost 51 x $97");
+  const after = (await db.query(`select i.id, i.unit_price::float up from public.order_items i where i.id = any($1) order by i.id`, [before.map((r) => r.id)])).rows;
+  ok(JSON.stringify(after) === JSON.stringify(before), `the ${before.length} lines already on orders keep their prices`);
+  await db.query(`update public.product_box_tiers set box_price = 96 where box_id = $1 and min_boxes = 21`, [box24]);
+  await db.query(`update public.product_box_tiers set active = true where box_id = $1 and min_boxes = 51`, [box24]);
+
+  await db.query(`insert into public.product_boxes (product_id, bottles, box_price) values ($1, 8, null)`, [p4t["P4T-1L"]]);
+  const none = await fails(`select public.create_order($1, null, 'USD', $2::jsonb)`, [p7.cust, JSON.stringify([{ product_id: p4t["P4T-1L"], qty: 1, pack_size: 8 }])]);
+  ok(/no price for a box of 8/.test(none || ""), "a boxes-only product with no price for that box is refused, never sold at $0", none);
+
+  // a normal product (single bottles at $7.50): its box of 6 has no price of its own, but gets a lower price from 10 boxes
+  await db.query(`insert into public.product_box_tiers (box_id, min_boxes, box_price) values ($1, 10, 40)`, [await boxId(p7.oil, 6)]);
+  const at = async (n) => totalOf((await order7("USD", [{ product_id: p7.oil, qty: n, pack_size: 6 }])).rows[0].id);
+  const [nine, ten] = [await at(9), await at(10)];
+  ok(nine === 405 && ten === 400, "a box without its own price costs its bottles (9 x $45) until the step is reached (10 x $40)", JSON.stringify([nine, ten]));
+
+  // a typed price beats the steps, and stays apart from the boxes at the list price
+  await db.query(`insert into public.product_boxes (product_id, bottles, box_price) values ($1, 12, 70)`, [p7.gear]);
+  await db.query(`insert into public.product_box_tiers (box_id, min_boxes, box_price) values ($1, 5, 60)`, [await boxId(p7.gear, 12)]);
+  const typed = (await order7("USD", [{ product_id: p7.gear, qty: 5, pack_size: 12, price: 66 }, { product_id: p7.gear, qty: 5, pack_size: 12 }])).rows[0].id;
+  ok((await totalOf(typed)) === 5 * 66 + 5 * 60, "a typed price beats the steps, next to boxes at the list price", String(await totalOf(typed)));
+});
+await asAnon(async () => {
+  ok(!!(await fails(`select * from public.product_box_tiers`)), "anonymous cannot read the price steps");
+});
+
 // ---------------------------------------------------------------- order numbers without gaps (Phase 8)
 console.log("\nORDER NUMBERS");
 const counterNow = async () => Number((await db.query(`select last_value from public.doc_counters where name = 'order'`)).rows[0].last_value);

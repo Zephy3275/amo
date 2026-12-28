@@ -388,6 +388,41 @@ export type Database = {
           },
         ]
       }
+      product_box_tiers: {
+        Row: {
+          active: boolean
+          box_id: string
+          box_price: number
+          id: string
+          min_boxes: number
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          box_id: string
+          box_price: number
+          id?: string
+          min_boxes: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          box_id?: string
+          box_price?: number
+          id?: string
+          min_boxes?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "product_box_tiers_box_id_fkey"
+            columns: ["box_id"]
+            isOneToOne: false
+            referencedRelation: "product_boxes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       product_boxes: {
         Row: {
           active: boolean
@@ -532,6 +567,7 @@ export type Database = {
       products: {
         Row: {
           active: boolean
+          boxes_only: boolean
           category: string
           currency: Database["public"]["Enums"]["currency_code"]
           id: string
@@ -547,6 +583,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          boxes_only?: boolean
           category: string
           currency?: Database["public"]["Enums"]["currency_code"]
           id?: string
@@ -562,6 +599,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          boxes_only?: boolean
           category?: string
           currency?: Database["public"]["Enums"]["currency_code"]
           id?: string
