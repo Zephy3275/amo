@@ -48,6 +48,15 @@ const ops = await signedIn("ops@amo.test");
 const manager = await signedIn("manager@amo.test");
 const owner = await signedIn("owner@amo.test");
 
+// Many requests at once make the Data API open new database connections. Until 20261228200000_signed_in_user.sql the
+// first request on each of them was taken for nobody, and answered with empty lists instead of an error.
+await check("owner", "is recognised on every one of 40 requests at once", async () => {
+  const answers = await Promise.all(Array.from({ length: 40 }, () => owner.db.rpc("current_user_role")));
+  const known = answers.filter((a) => a.data === "owner").length;
+  if (known < 40) throw new Error(`only ${known} of 40`);
+  return true;
+});
+
 await check("anon", "cannot read products", async () => refused(anon.from("products").select("id")));
 await check("anon", "cannot read orders", async () => refused(anon.from("orders").select("id")));
 await check("anon", "cannot read the exchange rate", async () => refused(anon.from("exchange_rates").select("khr_per_usd")));

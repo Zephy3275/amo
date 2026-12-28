@@ -42,8 +42,8 @@ await db.exec(`
   alter default privileges in schema public grant all on sequences to anonymous, authenticated;
   alter default privileges in schema public grant all on functions to anonymous, authenticated;
 
+  -- as on Neon: signed-in users may run auth.uid() where a policy uses it, but have no access to the schema itself
   create schema auth;
-  grant usage on schema auth to anonymous, authenticated;
   create function auth.uid() returns uuid language sql stable as $$
     select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
   $$;
@@ -85,6 +85,13 @@ const priv = (await db.query(`
 ok(!priv.auth_insert && !priv.anon_select, "tables created after the migrations get no client grants", JSON.stringify(priv));
 ok(!priv.anon_exec && !priv.auth_exec, "functions created after the migrations are not executable by clients", JSON.stringify(priv));
 await db.exec(`drop table public._probe; drop function public._probe_fn();`);
+// Neon's auth.uid() loses the signed-in user on the first request of a connection (20261228200000_signed_in_user.sql).
+const stillAsking = (await db.query(`
+  select 'function ' || proname as what from pg_proc where pronamespace = 'public'::regnamespace and prokind = 'f' and pg_get_functiondef(oid) like '%auth.uid()%'
+  union all select 'policy ' || policyname || ' on ' || tablename from pg_policies where schemaname = 'public' and concat(qual, with_check) like '%auth.uid()%'
+  union all select 'default ' || table_name || '.' || column_name from information_schema.columns where table_schema = 'public' and column_default like '%auth.uid()%'
+  union all select 'view ' || viewname from pg_views where schemaname = 'public' and definition like '%auth.uid()%'`)).rows.map((r) => r.what);
+ok(!stillAsking.length, "functions, policies, defaults and views ask current_user_id(), never auth.uid()", stillAsking.join(", "));
 
 // ---------------------------------------------------------------- users
 // Logins live in neon_auth."user"; profiles are inserted like scripts/seed.mjs does.
@@ -204,9 +211,9 @@ await as(users.sales, async () => {
   ok(!!(await fails(`delete from public.orders`)), "sales cannot delete orders");
   ok(!!(await fails(`update public.orders set status = 'confirmed'`)), "sales cannot write order status directly");
   ok(!!(await fails(`insert into public.orders (customer_id, facility_id, currency, status) select c.id, f.id, 'KHR', 'confirmed' from public.customers c, public.facilities f where f.code='PP-REF' limit 1`)), "sales cannot insert a confirmed order");
-  await db.query(`update public.profiles set role = 'owner' where id = auth.uid()`).catch(() => {});
+  await db.query(`update public.profiles set role = 'owner' where id = public.current_user_id()`).catch(() => {});
   ok(await count(`select count(*) n from public.profiles where role = 'owner'`) === 0, "sales cannot promote self (no rows changed)");
-  ok(!!(await fails(`select public.admin_upsert_profile(auth.uid(), 'Sreymom Kim', 'owner')`)), "sales cannot promote self through admin_upsert_profile");
+  ok(!!(await fails(`select public.admin_upsert_profile(public.current_user_id(), 'Sreymom Kim', 'owner')`)), "sales cannot promote self through admin_upsert_profile");
   ok(await count(`select count(*) n from public.tank_levels`) === 8, "sales sees all tank levels");
   ok(await count(`select count(*) n from public.tank_levels where code='PP-D01' and volume_l = 82000`) === 1, "tank level correct under sales RLS");
   ok(!!(await fails(`select public.tank_volume(id) from public.tanks limit 1`)), "internal tank_volume() not callable");
@@ -268,8 +275,8 @@ await as(users.owner, async () => {
   await db.query(`select public.admin_upsert_profile($1, 'Dara Chan', 'staff_ops', $2, false)`, [newcomer, ppRef]);
   const q = (await db.query(`select role, active from public.profiles where id = $1`, [newcomer])).rows[0];
   ok(q.role === "staff_ops" && q.active === false, "the same call updates role and deactivates");
-  ok(!!(await fails(`select public.admin_upsert_profile(auth.uid(), 'Chantha Meas', 'manager')`)), "the last active owner cannot demote themselves");
-  ok(await count(`select count(*) n from public.audit_log where table_name = 'profiles' and row_id = $1 and user_id = auth.uid()`, [newcomer]) === 2, "profile changes are audited with the owner as author");
+  ok(!!(await fails(`select public.admin_upsert_profile(public.current_user_id(), 'Chantha Meas', 'manager')`)), "the last active owner cannot demote themselves");
+  ok(await count(`select count(*) n from public.audit_log where table_name = 'profiles' and row_id = $1 and user_id = public.current_user_id()`, [newcomer]) === 2, "profile changes are audited with the owner as author");
 });
 await as(newcomer, async () => {
   ok(await count(`select count(*) n from public.products`) === 0, "a deactivated user sees nothing");
@@ -380,7 +387,7 @@ await as(users.manager, async () => {
   ok(!!(await fails(`insert into public.exchange_rates (khr_per_usd) values (41)`)), "an implausible rate (41) is refused");
   ok(!!(await fails(`insert into public.exchange_rates (khr_per_usd, created_by) values (4100, $1)`, [users.owner])), "the rate's author cannot be forged");
   await db.query(`insert into public.exchange_rates (khr_per_usd, note) values (4100, 'NBC rate')`);
-  ok(await count(`select count(*) n from public.exchange_rates where created_by = auth.uid() and khr_per_usd = 4100`) === 1, "manager sets 4,100 riel per dollar (author filled in)");
+  ok(await count(`select count(*) n from public.exchange_rates where created_by = public.current_user_id() and khr_per_usd = 4100`) === 1, "manager sets 4,100 riel per dollar (author filled in)");
   ok(!!(await fails(`update public.exchange_rates set khr_per_usd = 1`)), "a rate cannot be edited afterwards (add a new one)");
 });
 let usdOrder;
@@ -503,7 +510,7 @@ for (const [name, id] of [["sales", users.sales], ["ops", users.ops], ["manager"
 }
 await as(users.owner, async () => {
   await db.query(`update public.app_settings set default_facility_id = $1`, [x.sr]);
-  ok(await count(`select count(*) n from public.audit_log where table_name = 'app_settings' and user_id = auth.uid()`) === 1, "the owner changes the default facility (audited)");
+  ok(await count(`select count(*) n from public.audit_log where table_name = 'app_settings' and user_id = public.current_user_id()`) === 1, "the owner changes the default facility (audited)");
   ok(!!(await fails(`insert into public.app_settings (track_stock) values (true)`)), "the owner cannot add a settings row");
   ok(!!(await fails(`delete from public.app_settings`)), "the owner cannot delete the settings");
 });
@@ -641,7 +648,7 @@ await as(users.owner, async () => {
   ok(!!(await fails(`insert into public.product_box_tiers (box_id, min_boxes, box_price) values ($1, 100, 0)`, [box24])), "a lower price of 0 is refused");
   ok(!!(await fails(`delete from public.product_box_tiers`)), "price steps are never deleted (switched off instead)");
   ok(!!(await fails(`update public.products set boxes_only = true where sku = 'DSL'`)), "a product sold by the litre can't be boxes only");
-  ok(await count(`select count(*) n from public.audit_log where table_name = 'product_box_tiers' and user_id = auth.uid()`) === 4, "price steps are audited");
+  ok(await count(`select count(*) n from public.audit_log where table_name = 'product_box_tiers' and user_id = public.current_user_id()`) === 4, "price steps are audited");
 });
 
 await as(users.sales, async () => {
@@ -784,7 +791,7 @@ console.log("\nWHOSE CUSTOMER");
     ok((await db.query(`select phone from public.customers where id = $1`, [shop])).rows[0].phone === "012 777 999", "... and corrects its phone number");
     ok(/give a customer/.test((await fails(`update public.customers set salesperson_id = $2 where id = $1`, [shop, A])) || ""), "... but can't make it her own");
     ok(!!(await fails(`select public.save_customer_shares($1, '{}')`, [shop])), "... or change who it is shared with");
-    ok(await count(`select count(*) n from public.customer_shares`) === 1 && await count(`select count(*) n from public.order_salespeople`) === await count(`select count(*) n from public.order_salespeople where salesperson_id = auth.uid()`), "... and reads the shares of her customers and her own sales only");
+    ok(await count(`select count(*) n from public.customer_shares`) === 1 && await count(`select count(*) n from public.order_salespeople`) === await count(`select count(*) n from public.order_salespeople where salesperson_id = public.current_user_id()`), "... and reads the shares of her customers and her own sales only");
   });
   ok((await who(soldA)) === "Bopha Lim + Sreymom Kim (shared)" && (await who(draftB)) === "Bopha Lim + Sreymom Kim (shared)", "orders confirmed while it is shared count for both, whoever made them", await who(soldA));
   ok((await who(soldB)) === "Bopha Lim", "the order confirmed before that still counts for Bopha alone");
@@ -862,8 +869,8 @@ console.log("\nWHOSE CUSTOMER");
     const names = (await db.query(`select full_name, role from public.salespeople_names()`)).rows.map((r) => `${r.full_name}:${r.role}`).join(", ");
     ok(names === "Bopha Lim:staff_sales, Chantha Meas:owner, Sreymom Kim:staff_sales, Vannak Sok:manager", "sales reads the names of the people who sell (not ops, not people who left)", names);
     ok(await count(`select count(*) n from public.profiles`) === 1, "... still no other profile");
-    for (const fn of [`public.sale_belongs_to(gen_random_uuid(), auth.uid())`, `public.sales_may_use_order(gen_random_uuid(), auth.uid(), gen_random_uuid())`, `public.phone_key('1')`]) ok(!!(await fails(`select ${fn}`)), `internal ${fn.split("(")[0].slice(7)}() not callable`);
-    ok(!!(await fails(`insert into public.order_salespeople (order_id, salesperson_id, shared) values ($1, auth.uid(), false)`, [soldB])), "nobody writes whose sale it was directly");
+    for (const fn of [`public.sale_belongs_to(gen_random_uuid(), public.current_user_id())`, `public.sales_may_use_order(gen_random_uuid(), public.current_user_id(), gen_random_uuid())`, `public.phone_key('1')`]) ok(!!(await fails(`select ${fn}`)), `internal ${fn.split("(")[0].slice(7)}() not callable`);
+    ok(!!(await fails(`insert into public.order_salespeople (order_id, salesperson_id, shared) values ($1, public.current_user_id(), false)`, [soldB])), "nobody writes whose sale it was directly");
   });
   await as(users.ops, async () => {
     ok((await db.query(`select * from public.salespeople_names()`)).rows.length === 0 && (await db.query(`select * from public.customer_phone_owner('012 345 678')`)).rows.length === 0, "ops gets no names and no phone numbers");

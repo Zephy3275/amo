@@ -60,13 +60,14 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity, whose customer each demo customer is. Needs `ALLOW_SEED=1`; safe to re-run |
 | `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often, two bottles sold in boxes only that get cheaper by quantity; every price is made up). Development only (`ALLOW_SEED=1`); safe to re-run. `test:rls` needs them (and `npm run seed`) |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
-| `npm run test:db` | Offline: migrations + seed + 272 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:db` | Offline: migrations + seed + 273 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
 | `node --env-file=.env.prod.local scripts/setup-production.mjs` | Production only, once (see "Going live"): the one facility, the owner's login and profile, her Neon Auth admin role. Refuses demo data, mixed-up settings and `ALLOW_SEED`; safe to re-run |
 
 ### Changing the database
 
 A schema change is a new file in `db/migrations/` plus the matching change in `src/lib/database.types.ts` (kept by
-hand), then `npm run db:migrate` on `development`. Never edit a migration that has been applied.
+hand), then `npm run db:migrate` on `development`. Never edit a migration that has been applied. In SQL, the signed-in
+user is `public.current_user_id()`, not `auth.uid()` (see "How it works"; `test:db` checks it).
 
 **Then refresh the Data API:** Neon console → the branch → **Data API → Refresh schema cache**. Neon's Data API keeps the
 list of tables it read earlier, and does not notice a migration by itself (on 28 Dec 2026 it was still old after 7
@@ -126,8 +127,10 @@ Since 24 Dec 2026 (PLAN2 Phase 8). Try changes and run the click-through on the 
 - **Who is signed in**: `src/lib/auth/token.ts` asks Neon Auth for the session's JWT (`GET /token`) once per request. The
   JWT's `sub` is the user id; `getCurrentUser()` adds the `profiles` row (role, facility, active).
 - **Data**: `src/lib/db/server.ts` `createClient()` is a `NeonPostgrestClient<Database>` that sends that JWT to the Data
-  API, so Postgres runs every query as `authenticated` with `auth.uid()` = the user and RLS decides what comes back.
-  The browser never talks to Neon directly.
+  API, so Postgres runs every query as `authenticated` with that user's claims and RLS decides what comes back.
+  The browser never talks to Neon directly. Functions and policies ask `public.current_user_id()` who is signed in,
+  **never Neon's `auth.uid()`**: that one forgets the user on the first request of a new database connection (measured
+  28 Dec 2026, `20261228200000_signed_in_user.sql`), so the first page after a quiet spell could come back empty.
 - **Users**: a login lives in Neon Auth; access lives in `profiles`. The owner's Users page creates logins (Neon Auth
   admin API) and profiles (`admin_upsert_profile()`); deactivating also bans the login. Owners are Neon Auth admins.
 - **Passwords** (PLAN2 Phase 8): everyone changes their own under **Change password** at the bottom of the menu
