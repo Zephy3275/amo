@@ -114,13 +114,13 @@ try {
   const { rows: [settings] } = await db.query("select track_stock from public.app_settings");
   console.log(`  stock tracking: ${settings?.track_stock ? "ON (unexpected: PLAN2 Phase 7b keeps it off)" : "off, as planned"}`);
 
-  // The order screen pins any customer named "walk-in" at the top of the
-  // search (components/forms/customer-picker.tsx), as on the test site.
-  const { rows: walkIns } = await db.query("select name from public.customers where name ~* 'walk-?in'");
+  // The walk-in customer is for everyone: every salesperson sells to it, and
+  // the order screen lists it first (components/forms/customer-picker.tsx).
+  const { rows: walkIns } = await db.query("select name from public.customers where for_everyone");
   if (walkIns.length) {
     console.log(`Customer: "${walkIns[0].name}" already exists`);
   } else {
-    await db.query("insert into public.customers (name, phone, type, terms_days, notes) values ('Walk-in customer', null, 'retail', 0, 'Counter sales')");
+    await db.query("insert into public.customers (name, phone, type, terms_days, notes, for_everyone) values ('Walk-in customer', null, 'retail', 0, 'Counter sales', true)");
     console.log('Customer: created "Walk-in customer" (pinned first on the order screen; the owner may deactivate it)');
   }
 

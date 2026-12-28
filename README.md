@@ -22,9 +22,8 @@ Prototype screenshots: [`docs/reference/`](docs/reference/). The plans and hando
    - `NEON_DATA_API_URL`: Data API → API URL
    - `DATABASE_URL` / `DATABASE_URL_UNPOOLED`: Connect → connection string with pooling on / off
    - `ALLOW_SEED=1` (development only: allows the demo data)
-3. **Create the schema + catalogue**: `npm run db:migrate` then `npm run db:seed`. The runner asks the Data API to
-   reload its schema; if the app cannot see a new table or column, click **Data API → Refresh schema cache** in the
-   Neon console.
+3. **Create the schema + catalogue**: `npm run db:migrate` then `npm run db:seed`, then **Data API → Refresh schema
+   cache** in the Neon console (see "Changing the database" below).
 4. **Create the test users + 30 days of demo activity**: `npm run seed`
 5. **Start**: `npm run dev` → <http://localhost:3000>
 6. **Check the security rules**: `npm run test:rls` (every role tries reads/writes it must not be allowed to do).
@@ -43,7 +42,8 @@ On your PC and on the test site only (Neon `development`); they don't exist on t
 | --- | --- | --- |
 | owner@amo.test | Owner (sees cost, margin, users) | `/admin` |
 | manager@amo.test | Manager | `/admin` |
-| sales@amo.test | Sales staff, Phnom Penh Refinery | `/staff` |
+| sales@amo.test | Sales staff, Phnom Penh Refinery (Sreymom) | `/staff` |
+| sales2@amo.test | Sales staff, Phnom Penh Refinery (Bopha), to try shared customers | `/staff` |
 | ops@amo.test | Plant / warehouse, Phnom Penh Refinery | `/staff` |
 
 The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 98,800 L produced, 10 orders
@@ -57,14 +57,24 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run typecheck` / `lint` | Route types + TypeScript / ESLint |
 | `npm run db:migrate` | Applies pending `db/migrations/*.sql` (one transaction each, recorded in `public._migrations`). `-- --status` lists them |
 | `npm run db:seed` | Migrations + `db/seed.sql` (the catalogue, once). Needs `ALLOW_SEED=1` |
-| `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity. Needs `ALLOW_SEED=1`; safe to re-run |
-| `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often, two bottles sold in boxes only that get cheaper by quantity; every price is made up). Development only (`ALLOW_SEED=1`); safe to re-run. `test:rls` needs them |
+| `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity, whose customer each demo customer is. Needs `ALLOW_SEED=1`; safe to re-run |
+| `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often, two bottles sold in boxes only that get cheaper by quantity; every price is made up). Development only (`ALLOW_SEED=1`); safe to re-run. `test:rls` needs them (and `npm run seed`) |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
-| `npm run test:db` | Offline: migrations + seed + 216 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:db` | Offline: migrations + seed + 272 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
 | `node --env-file=.env.prod.local scripts/setup-production.mjs` | Production only, once (see "Going live"): the one facility, the owner's login and profile, her Neon Auth admin role. Refuses demo data, mixed-up settings and `ALLOW_SEED`; safe to re-run |
+
+### Changing the database
 
 A schema change is a new file in `db/migrations/` plus the matching change in `src/lib/database.types.ts` (kept by
 hand), then `npm run db:migrate` on `development`. Never edit a migration that has been applied.
+
+**Then refresh the Data API:** Neon console → the branch → **Data API → Refresh schema cache**. Neon's Data API keeps the
+list of tables it read earlier, and does not notice a migration by itself (on 28 Dec 2026 it was still old after 7
+minutes; [Neon's docs](https://neon.com/docs/data-api/troubleshooting) say the same). Until then, code that uses a new
+table or column gets errors.
+
+**Releasing a schema change:** migrate `production` → refresh its schema cache → merge. In that order the live site
+never runs code that its database or Data API doesn't know yet.
 
 ---
 
@@ -82,8 +92,9 @@ hand), then `npm run db:migrate` on `development`. Never edit a migration that h
 | **Orders the way AMO sells** (PLAN2 7c) | Customer search with "+ New customer" on the order screen; products sold as single pieces or in boxes (box sizes with optional box prices); free samples on any line (price 0, counted apart, cost shown to the owner); "price changes often" products priced on each order by an owner or manager; customers with an area and a salesperson; the orders list shows what each order contained |
 | **Live** (PLAN2 8) | The live site on Neon `production`, order numbers without gaps, passwords and login e-mails managed in the app, nightly backups |
 | **The owner's prices** (PLAN2 8b, part A) | A box gets cheaper from a number of boxes (e.g. $100, from 21 boxes $96, from 51 boxes $94), set on the Products page; products sold in boxes only (one bottle only as a free sample) |
+| **Whose customer is it** (PLAN2 8b, part B) | Every customer is the owner's, a manager's or a salesperson's, may be shared, or is for everyone (walk-in). Sales staff see only their own and shared customers, with those orders and payments, on a Customers page made for phones: call, map, add, share. Addresses open Google Maps. Every confirmed order remembers whose sale it was |
 
-Next: PLAN2 Phase 8b part B (whose customer is whose, addresses with Google Maps), then 8c (sales pay). Not built yet: the customer portal (placeholder), online payments.
+Next: PLAN2 Phase 8c (sales pay). Not built yet: the customer portal (placeholder), online payments.
 
 ## Hosting
 
@@ -183,14 +194,24 @@ Since 24 Dec 2026 (PLAN2 Phase 8). Try changes and run the click-through on the 
     `price_varies` product, `price_override` (owner or manager only). `unit_price` is still never sent by a client: the
     trigger works it out per pack (box price, or the bottles at the bottle price, converted at the order's rate; the
     typed price; 0 for a sample). `order_balances.units` counts pieces sold (samples apart); `boxes` and `samples`
-    are separate columns. A salesperson's new customers are theirs (`customers.salesperson_id`); everyone still sees
-    every customer and order.
+    are separate columns.
     **Prices by quantity** (PLAN2 Phase 8b, part A): `product_box_tiers` holds the lower prices of a box size ("from 21
     boxes: $96 each"). The highest step reached counts for every box of the line, so 51 boxes can cost less than 50:
     that is how the owner's list works (her real prices stay out of this public repo and off the test site). An order has one line per product and box size (free samples and typed prices apart), so
     the step always sees all the boxes; the order screen adds equal lines together, the trigger refuses a second one and
     re-prices a draft line when its quantity changes. `products.boxes_only`: no single pieces except as free samples,
     and a box without a price is refused, never sold at 0. Paying later costs the same (Zeph, 28 Dec 2026).
+
+    **Whose customer is it** (PLAN2 Phase 8b, part B; until then every salesperson saw every customer and order):
+    `customers.salesperson_id` is whose customer it is (a new one belongs to whoever adds it), `customer_shares` who else
+    looks after it, `customers.for_everyone` the walk-in. RLS shows sales staff only those customers and their orders,
+    lines and payments; of the walk-in orders only the ones they made; when a customer moves, its orders move with it.
+    `confirm_order()`, `cancel_order()` and `mark_order_delivered()` ask the same question. A salesperson shares their
+    own customers with other sales staff (`save_customer_shares()`); only an owner or manager takes someone off, gives a
+    customer to someone else, or adds an owner or manager. Typing a phone number that is a colleague's customer shows that
+    colleague's name, nothing more (`customer_phone_owner()`). `order_salespeople` is written once, when an order is
+    confirmed: everyone who looked after the customer at that moment (walk-in: whoever made the order). Sales pay (8c)
+    is worked out from it.
 14. **Order numbers without gaps** (PLAN2 Phase 8, Zeph 23 Dec 2026). The order code is also the invoice number. It
     comes from a counter row (`public.doc_counters`, no client access) that `orders_before_insert()` moves inside the
     order's own transaction, so an order that fails to save gives its number back: numbers run 1, 2, 3 with no gaps.

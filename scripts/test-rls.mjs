@@ -201,6 +201,58 @@ await check("sales", "cannot sell a single bottle of a product sold in boxes onl
   return /sold in boxes only/.test(error?.message ?? "");
 });
 
+// Whose customer is it (Phase 8b). npm run seed gives the demo customers their
+// people: one is the owner's, one Sreymom shares with Bopha.
+const sales2 = await signedIn("sales2@amo.test");
+const customerId = async (name) => (await rows(owner.db.from("customers").select("id").eq("name", name)))[0]?.id;
+const ownersCustomer = await customerId("Mekong Logistics Co., Ltd.");
+const sharedCustomer = await customerId("Lucky Auto Parts");
+const sreymoms = await customerId("Angkor Petro Station");
+await check("anon", "cannot read who shares a customer, or whose sale an order was", async () =>
+  (await refused(anon.from("customer_shares").select("id"))) && (await refused(anon.from("order_salespeople").select("id"))),
+);
+await check("sales", "cannot read the owner's customer or its orders", async () =>
+  Boolean(ownersCustomer) &&
+  (await rows(sales.db.from("customers").select("id").eq("id", ownersCustomer))).length === 0 &&
+  (await rows(sales.db.from("order_balances").select("order_id").eq("customer_id", ownersCustomer))).length === 0,
+);
+await check("sales", "cannot sell to the owner's customer", async () => {
+  const [p] = await rows(sales.db.from("products").select("id, currency").eq("unit", "unit").eq("active", true).eq("boxes_only", false).limit(1));
+  const { error } = await sales.db.rpc("create_order", { p_customer_id: ownersCustomer, p_facility_id: null, p_currency: p.currency, p_items: [{ product_id: p.id, qty: 1 }] });
+  return error?.code === "42501";
+});
+await check("sales", "sees only her own, shared and walk-in customers", async () => {
+  const seen = await rows(sales.db.from("customers").select("salesperson_id, for_everyone, shares:customer_shares(salesperson_id, active)"));
+  return seen.length > 0 && seen.every((c) => c.for_everyone || c.salesperson_id === sales.user.id || c.shares.some((s) => s.active && s.salesperson_id === sales.user.id));
+});
+await check("sales2", "sees the customer shared with her, not Sreymom's own", async () => {
+  const seen = (await rows(sales2.db.from("customers").select("id"))).map((c) => c.id);
+  return seen.includes(sharedCustomer) && !seen.includes(sreymoms);
+});
+await check("sales2", "cannot take over, un-share or hand on a shared customer", async () => {
+  const take = await sales2.db.from("customers").update({ salesperson_id: sales2.user.id }).eq("id", sharedCustomer).select("id");
+  const unshare = await sales2.db.rpc("save_customer_shares", { p_customer_id: sharedCustomer, p_salesperson_ids: [] });
+  const direct = await sales2.db.from("customer_shares").insert({ customer_id: sharedCustomer, salesperson_id: owner.user.id });
+  return Boolean(take.error) && Boolean(unshare.error) && Boolean(direct.error);
+});
+await check("sales", "a phone number tells whose customer it is, and nothing else", async () => {
+  const [c] = await rows(owner.db.from("customers").select("phone").eq("id", ownersCustomer));
+  const { data } = await sales.db.rpc("customer_phone_owner", { p_phone: c.phone });
+  return data?.length === 1 && JSON.stringify(Object.keys(data[0])) === '["salesperson"]' && data[0].salesperson === "Chantha Meas";
+});
+await check("sales", "cannot save a link that isn't Google Maps", async () =>
+  Boolean((await sales.db.from("customers").update({ map_url: "https://example.com/maps" }).eq("id", sreymoms)).error),
+);
+await check("sales", "cannot call the internal rules", async () =>
+  Boolean((await sales.db.rpc("sale_belongs_to", { p_customer_id: sreymoms, p_created_by: sales.user.id })).error) &&
+  Boolean((await sales.db.rpc("sales_may_use_order", { p_customer_id: sreymoms, p_created_by: sales.user.id, p_facility_id: sreymoms })).error),
+);
+await check("ops", "reads no shares, sales or salespeople", async () =>
+  (await rows(ops.db.from("customer_shares").select("id"))).length === 0 &&
+  (await rows(ops.db.from("order_salespeople").select("id"))).length === 0 &&
+  (await rows(ops.db.rpc("salespeople_names"))).length === 0,
+);
+
 // The order counter (Phase 8, no gaps) is for the database only. The write
 // sends just a timestamp, so even a broken rule could not reset the numbers.
 await check("anon", "cannot read the order counter", async () => refused(anon.from("doc_counters").select("name")));

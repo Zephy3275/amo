@@ -134,11 +134,13 @@ try {
     }
 
     if (pending.length || seeded) {
-      // PostgREST-style servers reload their schema cache on this; Neon's Data
-      // API picked up a new table this way (seen 14 Dec 2026).
+      // PostgREST-style servers reload their schema cache on this. Neon's Data
+      // API doesn't always: on 28 Dec 2026 it still answered with the old
+      // tables 7 minutes later (its docs: refresh the cache after a change).
       await client.query("notify pgrst, 'reload schema'");
-      console.log("\nAsked the Data API to reload its schema. If the app cannot see a new table or column,");
-      console.log("click 'Refresh schema cache' in the Neon console -> Data API.");
+      console.log("\nNEXT STEP: Neon console -> this branch -> Data API -> 'Refresh schema cache'.");
+      console.log("Until then the Data API may not know the new tables and columns, and code that uses them shows errors.");
+      console.log("On production: refresh it BEFORE deploying that code.");
     }
   }
 } catch (error) {
