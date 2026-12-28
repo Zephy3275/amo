@@ -105,7 +105,7 @@ export function OrderForm({
     defaultValues: {
       customer_id: "",
       facility_id: fixedFacilityId ?? (facilities.length === 1 ? facilities[0].id : ""),
-      currency: "KHR",
+      currency: "USD", // her price list is in dollars (Zeph, 28 Dec 2026)
       discount: "",
       notes: "",
       lines: [],
