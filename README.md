@@ -60,7 +60,7 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run seed` | Test logins in Neon Auth, their profiles, 30 days of demo activity, whose customer each demo customer is. Needs `ALLOW_SEED=1`; safe to re-run |
 | `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often, two bottles sold in boxes only that get cheaper by quantity; every price is made up). Development only (`ALLOW_SEED=1`); safe to re-run. `test:rls` needs them (and `npm run seed`) |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
-| `npm run test:db` | Offline: migrations + seed + 273 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:db` | Offline: migrations + seed + 320 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
 | `node --env-file=.env.prod.local scripts/setup-production.mjs` | Production only, once (see "Going live"): the one facility, the owner's login and profile, her Neon Auth admin role. Refuses demo data, mixed-up settings and `ALLOW_SEED`; safe to re-run |
 
 ### Changing the database
@@ -94,8 +94,9 @@ never runs code that its database or Data API doesn't know yet.
 | **Live** (PLAN2 8) | The live site on Neon `production`, order numbers without gaps, passwords and login e-mails managed in the app, nightly backups |
 | **The owner's prices** (PLAN2 8b, part A) | A box gets cheaper from a number of boxes (e.g. $100, from 21 boxes $96, from 51 boxes $94), set on the Products page; products sold in boxes only (one bottle only as a free sample) |
 | **Whose customer is it** (PLAN2 8b, part B) | Every customer is the owner's, a manager's or a salesperson's, may be shared, or is for everyone (walk-in). Sales staff see only their own and shared customers, with those orders and payments, on a Customers page made for phones: call, map, add, share. Addresses open Google Maps. Every confirmed order remembers whose sale it was |
+| **Sales pay** (PLAN2 8c) | The owner's **Sales pay** page: per month and salesperson the boxes and sales from their own and shared customers, the rate, and what she owes them; "Mark as paid" keeps the numbers. Nobody else can read any of it |
 
-Next: PLAN2 Phase 8c (sales pay). Not built yet: the customer portal (placeholder), online payments.
+Next: PLAN2 Phase 9 (Khmer on every screen, logo, product pictures). Not built yet: the customer portal (placeholder), online payments.
 
 ## Hosting
 
@@ -152,7 +153,8 @@ Since 24 Dec 2026 (PLAN2 Phase 8). Try changes and run the click-through on the 
   above capacity, a payment must match the order currency and can never exceed the balance, prices are copied from the
   product, and orders/payments/movements can never be deleted (cancel, void or reverse instead). Every business table writes
   to `audit_log`. Objects added by later migrations get no client grants by default.
-- **Owner-only cost data.** `product_costs` is readable by the owner only; the manager's audit log excludes cost changes.
+- **Owner-only cost data and pay.** `product_costs` and the three `pay_*` tables are readable by the owner only; the
+  manager's audit log leaves them out. A new owner-only table must be added to the `audit_log_select` policy too.
 - **Discounts: owner and manager only.** The trigger `orders_discount_rule` refuses a discount from anyone else (the
   order screen hides the box from sales as well).
 - **Every write is validated on the server** with Zod in Server Actions (`requireRole` → Zod → Data API → revalidate).
@@ -213,13 +215,23 @@ Since 24 Dec 2026 (PLAN2 Phase 8). Try changes and run the click-through on the 
     own customers with other sales staff (`save_customer_shares()`); only an owner or manager takes someone off, gives a
     customer to someone else, or adds an owner or manager. Typing a phone number that is a colleague's customer shows that
     colleague's name, nothing more (`customer_phone_owner()`). `order_salespeople` is written once, when an order is
-    confirmed: everyone who looked after the customer at that moment (walk-in: whoever made the order). Sales pay (8c)
-    is worked out from it.
+    confirmed: everyone who looked after the customer at that moment (walk-in: whoever made the order), and what they were
+    then (salesperson, manager, owner). Sales pay is worked out from it.
 14. **Order numbers without gaps** (PLAN2 Phase 8, Zeph 23 Dec 2026). The order code is also the invoice number. It
     comes from a counter row (`public.doc_counters`, no client access) that `orders_before_insert()` moves inside the
     order's own transaction, so an order that fails to save gives its number back: numbers run 1, 2, 3 with no gaps.
     Drafts get their number when saved; cancelled orders keep theirs. The counter runs on across years
     (ORD-2027-00118 can follow ORD-2026-00117), as the old sequence did; `order_code_seq` is unused since then.
+
+15. **Sales pay** (PLAN2 Phase 8c, owner only). Pay = boxes × dollars per box + a percentage of the sales; `sales_pay()` works
+    a month out from the orders each time, nothing is stored until it is marked as paid (`pay_statements`, voided with a
+    reason, never changed). What counts: orders confirmed in that Cambodian month, paid by the customer or not; no
+    cancelled orders, drafts or free samples. One box is 24 bottles and parts of a box count; a product without a box of
+    24 counts only when the owner says how many pieces make one box (`products.pay_box_pieces`, 0 = never), and the page
+    lists what was left out. Everyone on a shared order gets an equal part; an owner's or manager's part is paid to nobody.
+    Rates (`pay_rates`, rows only added) start from a month: everyone's usual one, or one person's own, where an empty
+    number means the usual one. Riel and dollar sales stay apart: boxes are paid in dollars, a percentage in the currency
+    of the sale. **No real rate is in this public repo:** until the owner types hers, a box pays 0.
 
 ## Switches
 
