@@ -252,8 +252,9 @@ export function OrderForm({
   return (
     <form className="grid gap-6" onSubmit={(e) => e.preventDefault()}>
       <section className={cn("grid gap-4 rounded-2xl border bg-card p-6", showStock ? "md:grid-cols-3" : "md:grid-cols-2")}>
-        <Field label={tc("customer")} error={errors.customer_id?.message}>
-          <div className="flex gap-2">
+        {/* min-w-0: a long customer name is cut short instead of making the page wider than a phone */}
+        <Field label={tc("customer")} error={errors.customer_id?.message} className="min-w-0">
+          <div className="flex min-w-0 gap-2">
             <CustomerPicker
               customers={customers}
               value={customerId}
