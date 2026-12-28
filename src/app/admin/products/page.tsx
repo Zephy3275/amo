@@ -71,6 +71,7 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
       priceVaries: p.price_varies,
       boxesOnly: p.boxes_only,
       boxes: boxes.get(p.id) ?? [],
+      payBoxPieces: isOwner ? p.pay_box_pieces : null,
     },
     updatedAt: p.updated_at,
     stock: stock.total.get(p.id) ?? 0,

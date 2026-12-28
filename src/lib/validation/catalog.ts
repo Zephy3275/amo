@@ -59,6 +59,11 @@ export const productSchema = z.object({
   active: checkbox,
   // Owner only. Ignored (and unreadable) for everyone else.
   cost_price: optionalNonNegativeNumber("Cost price"),
+  /** Owner only: pieces that make one box for sales pay. Empty (null): worked out from its boxes; 0: never counts. Not sent: left as it is. */
+  pay_box_pieces: z.preprocess(
+    (v) => (v === undefined ? undefined : String(v).trim() === "" ? null : Number(String(v).replace(/,/g, ""))),
+    z.number({ error: "Whole pieces only" }).int("Whole pieces only").min(0, "Cannot be negative").max(1000, "At most 1,000 pieces").nullable().optional(),
+  ),
   /** Litres in one piece (a 0.8 L bottle, a 200 L barrel), for reports. */
   pack_litres: z.preprocess(
     (v) => (v === "" || v == null ? undefined : Number(String(v).replace(/,/g, ""))),

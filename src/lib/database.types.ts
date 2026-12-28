@@ -317,6 +317,7 @@ export type Database = {
           created_at: string
           id: string
           order_id: string
+          role: Database["public"]["Enums"]["user_role"]
           salesperson_id: string
           shared: boolean
         }
@@ -324,6 +325,7 @@ export type Database = {
           created_at?: string
           id?: string
           order_id: string
+          role: Database["public"]["Enums"]["user_role"]
           salesperson_id: string
           shared: boolean
         }
@@ -331,6 +333,7 @@ export type Database = {
           created_at?: string
           id?: string
           order_id?: string
+          role?: Database["public"]["Enums"]["user_role"]
           salesperson_id?: string
           shared?: boolean
         }
@@ -417,6 +420,163 @@ export type Database = {
             columns: ["facility_id"]
             isOneToOne: false
             referencedRelation: "facilities"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pay_rates: {
+        Row: {
+          created_at: string
+          created_by: string
+          from_month: string
+          id: string
+          own_percent: number | null
+          salesperson_id: string | null
+          shared_percent: number | null
+          usd_per_box: number | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string
+          from_month: string
+          id?: string
+          own_percent?: number | null
+          salesperson_id?: string | null
+          shared_percent?: number | null
+          usd_per_box?: number | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          from_month?: string
+          id?: string
+          own_percent?: number | null
+          salesperson_id?: string | null
+          shared_percent?: number | null
+          usd_per_box?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pay_rates_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pay_rates_salesperson_id_fkey"
+            columns: ["salesperson_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pay_settings: {
+        Row: {
+          id: string
+          singleton: boolean
+          updated_at: string
+          warn_boxes: number
+        }
+        Insert: {
+          id?: string
+          singleton?: boolean
+          updated_at?: string
+          warn_boxes?: number
+        }
+        Update: {
+          id?: string
+          singleton?: boolean
+          updated_at?: string
+          warn_boxes?: number
+        }
+        Relationships: []
+      }
+      pay_statements: {
+        Row: {
+          id: string
+          month: string
+          own_boxes: number
+          own_khr: number
+          own_percent: number
+          own_usd: number
+          paid_at: string
+          paid_by: string
+          pay_khr: number
+          pay_usd: number
+          salesperson_id: string
+          shared_boxes: number
+          shared_khr: number
+          shared_percent: number
+          shared_usd: number
+          usd_per_box: number
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
+        }
+        Insert: {
+          id?: string
+          month: string
+          own_boxes: number
+          own_khr: number
+          own_percent: number
+          own_usd: number
+          paid_at?: string
+          paid_by: string
+          pay_khr: number
+          pay_usd: number
+          salesperson_id: string
+          shared_boxes: number
+          shared_khr: number
+          shared_percent: number
+          shared_usd: number
+          usd_per_box: number
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+        }
+        Update: {
+          id?: string
+          month?: string
+          own_boxes?: number
+          own_khr?: number
+          own_percent?: number
+          own_usd?: number
+          paid_at?: string
+          paid_by?: string
+          pay_khr?: number
+          pay_usd?: number
+          salesperson_id?: string
+          shared_boxes?: number
+          shared_khr?: number
+          shared_percent?: number
+          shared_usd?: number
+          usd_per_box?: number
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pay_statements_paid_by_fkey"
+            columns: ["paid_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pay_statements_salesperson_id_fkey"
+            columns: ["salesperson_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pay_statements_voided_by_fkey"
+            columns: ["voided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -662,6 +822,7 @@ export type Database = {
           name_en: string
           name_km: string | null
           pack_litres: number | null
+          pay_box_pieces: number | null
           price_varies: boolean
           sell_price: number
           sku: string
@@ -678,6 +839,7 @@ export type Database = {
           name_en: string
           name_km?: string | null
           pack_litres?: number | null
+          pay_box_pieces?: number | null
           price_varies?: boolean
           sell_price: number
           sku: string
@@ -694,6 +856,7 @@ export type Database = {
           name_en?: string
           name_km?: string | null
           pack_litres?: number | null
+          pay_box_pieces?: number | null
           price_varies?: boolean
           sell_price?: number
           sku?: string
@@ -1010,6 +1173,15 @@ export type Database = {
         Returns: boolean
       }
       mark_order_delivered: { Args: { p_order_id: string }; Returns: undefined }
+      mark_pay_paid: {
+        Args: {
+          p_month: string
+          p_pay_khr: number
+          p_pay_usd: number
+          p_salesperson_id: string
+        }
+        Returns: string
+      }
       order_facility_id: { Args: never; Returns: string }
       record_movement: {
         Args: {
@@ -1041,12 +1213,57 @@ export type Database = {
           role: Database["public"]["Enums"]["user_role"]
         }[]
       }
+      sales_pay: {
+        Args: { p_month: string }
+        Returns: {
+          active: boolean
+          earns: boolean
+          full_name: string
+          orders: number
+          own_boxes: number
+          own_khr: number
+          own_percent: number
+          own_usd: number
+          pay_khr: number
+          pay_usd: number
+          role: Database["public"]["Enums"]["user_role"]
+          salesperson_id: string
+          shared_boxes: number
+          shared_khr: number
+          shared_percent: number
+          shared_usd: number
+          usd_per_box: number
+        }[]
+      }
+      sales_pay_orders: {
+        Args: { p_month: string; p_salesperson_id: string }
+        Returns: {
+          boxes: number
+          code: string
+          confirmed_at: string
+          currency: Database["public"]["Enums"]["currency_code"]
+          customer_name: string
+          earns: boolean
+          order_id: string
+          people: number
+          sales: number
+          shared: boolean
+        }[]
+      }
+      sales_pay_skipped: {
+        Args: { p_month: string }
+        Returns: { name_en: string; pieces: number; product_id: string }[]
+      }
       save_customer_shares: {
         Args: { p_customer_id: string; p_salesperson_ids: string[] }
         Returns: undefined
       }
       start_batch: { Args: { p_batch_id: string }; Returns: undefined }
       today_kh: { Args: never; Returns: string }
+      void_pay_statement: {
+        Args: { p_reason: string; p_statement_id: string }
+        Returns: undefined
+      }
       void_payment: {
         Args: { p_payment_id: string; p_reason: string }
         Returns: undefined

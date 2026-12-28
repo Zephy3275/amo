@@ -19,7 +19,12 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     ...(FEATURES.tanks ? [{ href: "/admin/tanks", label: "Tanks" }] : []),
     ...(FEATURES.production ? [{ href: "/admin/production", label: "Production" }] : []),
     ...(FEATURES.stock ? [{ href: "/admin/movements", label: "Movements" }] : []),
-    ...(user.profile.role === "owner" ? [{ href: "/admin/users", label: "Users" }] : []),
+    ...(user.profile.role === "owner"
+      ? [
+          { href: "/admin/pay", label: "Sales pay" },
+          { href: "/admin/users", label: "Users" },
+        ]
+      : []),
   ];
   return (
     <AppShell

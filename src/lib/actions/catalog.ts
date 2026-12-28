@@ -33,9 +33,16 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
   const parsed = productSchema.safeParse(formToObject(formData));
   if (!parsed.success) return fromZodError(parsed.error);
 
-  const { id, cost_price, boxes, ...v } = parsed.data;
-  // Boxes only: there is no price for a single piece.
-  const row = { ...v, sell_price: v.boxes_only ? 0 : v.sell_price, name_km: v.name_km ?? null, pack_litres: v.pack_litres ?? null };
+  const { id, cost_price, pay_box_pieces, boxes, ...v } = parsed.data;
+  const isOwner = auth.user.profile.role === "owner";
+  const row = {
+    ...v,
+    sell_price: v.boxes_only ? 0 : v.sell_price, // Boxes only: there is no price for a single piece.
+    name_km: v.name_km ?? null,
+    pack_litres: v.pack_litres ?? null,
+    // Only the owner says how it counts for sales pay (the database refuses anyone else); a manager's save leaves it alone.
+    ...(isOwner && pay_box_pieces !== undefined ? { pay_box_pieces } : {}),
+  };
   const db = await createClient();
 
   let productId = id;
@@ -49,7 +56,7 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
   }
 
   // Cost prices are owner-only (RLS); keep a history, one row per day.
-  if (cost_price !== undefined && productId && auth.user.profile.role === "owner") {
+  if (cost_price !== undefined && productId && isOwner) {
     const today = khDate();
     const { data: latest } = await db
       .from("product_costs")

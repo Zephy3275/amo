@@ -105,6 +105,8 @@ export type ProductRow = {
   boxesOnly: boolean;
   /** Active box sizes, with an optional box price and lower prices, in the product's currency. */
   boxes: BoxOption[];
+  /** Pieces that make one box for sales pay (null: worked out from its boxes). Owner only; null for a manager. */
+  payBoxPieces: number | null;
 };
 
 type BoxRow = { bottles: string; price: string; tiers: { from: string; price: string }[] };
@@ -317,7 +319,7 @@ export function ProductDialog({
           </Field>
           <PriceFields product={product} err={err} />
           {isOwner ? (
-            <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-3">
+            <div className="grid gap-3 rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-3 sm:grid-cols-2">
               <Field
                 label="Cost price (owner only)"
                 optional
@@ -325,6 +327,14 @@ export function ProductDialog({
                 hint="Stored in product_costs, which only the owner can read. Same currency as the selling price."
               >
                 <Input name="cost_price" inputMode="decimal" defaultValue={currentCost ?? ""} className="bg-white" />
+              </Field>
+              <Field
+                label="Sales pay: pieces in one box"
+                optional
+                error={err("pay_box_pieces")}
+                hint="Empty: 24 when it is sold in boxes of 24, otherwise it doesn't count. 0: it never counts."
+              >
+                <Input name="pay_box_pieces" inputMode="numeric" defaultValue={product?.payBoxPieces ?? ""} className="bg-white" />
               </Field>
             </div>
           ) : null}
