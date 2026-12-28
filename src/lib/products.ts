@@ -1,4 +1,4 @@
-import type { ProductOption, StockOption, TankOption } from "@/components/forms/types";
+import type { BoxOption, ProductOption, StockOption, TankOption } from "@/components/forms/types";
 
 /** Fuels, by the catalogue's free-text category; everything else counts as a lubricant. */
 export function isFuel(category: string): boolean {
@@ -8,6 +8,20 @@ export function isFuel(category: string): boolean {
 /** The product's Khmer name on Khmer screens when it has one, otherwise the English name. */
 export function productName(p: { nameEn: string; nameKm: string | null }, locale: string): string {
   return locale === "km" && p.nameKm ? p.nameKm : p.nameEn;
+}
+
+/**
+ * The price of one box when `count` boxes are bought at once, in the product's
+ * currency: the highest step reached, else the box price; null when there is
+ * neither. The database works it out the same way (migration 20261228160000).
+ */
+export function boxPriceFor(box: BoxOption, count: number): number | null {
+  return box.tiers.filter((t) => t.from <= count).at(-1)?.price ?? box.price;
+}
+
+/** The biggest box a product is sold in: where a new line starts when there are no single pieces. */
+export function biggestBox(boxes: BoxOption[]): BoxOption | undefined {
+  return boxes.reduce<BoxOption | undefined>((big, b) => (big && big.bottles >= b.bottles ? big : b), undefined);
 }
 
 /**

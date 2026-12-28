@@ -4,6 +4,15 @@ import type { Currency, ProductUnit } from "@/lib/format";
 
 export type FacilityOption = { id: string; code: string; name: string };
 
+/** A box size a product is sold in. Prices in the product's currency. */
+export type BoxOption = {
+  bottles: number;
+  /** null = its bottles at the bottle price. */
+  price: number | null;
+  /** Lower prices from a number of boxes, fewest first ("from 21 boxes: $96 each"). */
+  tiers: { from: number; price: number }[];
+};
+
 export type ProductOption = {
   id: string;
   sku: string;
@@ -18,8 +27,10 @@ export type ProductOption = {
   packLitres: number | null;
   /** "Price changes often": an owner or manager types the price on each order. */
   priceVaries: boolean;
-  /** Active box sizes; price in the product's currency, null = its bottles at the bottle price. */
-  boxes: { bottles: number; price: number | null }[];
+  /** No price for a single piece: sold in its boxes only (one piece can still be a free sample). */
+  boxesOnly: boolean;
+  /** Active box sizes, smallest first. */
+  boxes: BoxOption[];
 };
 
 export type TankOption = {

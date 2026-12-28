@@ -3,8 +3,8 @@
 import { authorize } from "@/lib/auth";
 import { type ActionResult, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { formatRate, khDate } from "@/lib/format";
-import { createClient } from "@/lib/db/server";
-import { customerSchema, exchangeRateSchema, facilitySchema, productSchema, tankSchema } from "@/lib/validation/catalog";
+import { createClient, type DB } from "@/lib/db/server";
+import { customerSchema, exchangeRateSchema, facilitySchema, type ProductInput, productSchema, tankSchema } from "@/lib/validation/catalog";
 import { formToObject } from "@/lib/validation/common";
 import { revalidateAll } from "./revalidate";
 
@@ -33,7 +33,8 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
   if (!parsed.success) return fromZodError(parsed.error);
 
   const { id, cost_price, boxes, ...v } = parsed.data;
-  const row = { ...v, name_km: v.name_km ?? null, pack_litres: v.pack_litres ?? null };
+  // Boxes only: there is no price for a single piece.
+  const row = { ...v, sell_price: v.boxes_only ? 0 : v.sell_price, name_km: v.name_km ?? null, pack_litres: v.pack_litres ?? null };
   const db = await createClient();
 
   let productId = id;
@@ -66,34 +67,72 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
     }
   }
 
-  // Box sizes (pieces only): add new ones, update prices, switch off the ones
-  // taken away. Never deleted: old order lines still say "box of 24".
   if (productId) {
-    const wanted = new Map((v.unit === "unit" ? boxes : []).map((b) => [b.bottles, b.price]));
-    const { data: existing, error: readError } = await db.from("product_boxes").select("id, bottles, box_price, active").eq("product_id", productId);
-    if (readError) return fromDbError(readError);
-    for (const box of existing ?? []) {
-      const keep = wanted.has(box.bottles);
-      const price = keep ? (wanted.get(box.bottles) ?? null) : null;
-      const current = box.box_price === null ? null : Number(box.box_price);
-      if (keep && (!box.active || current !== price)) {
-        const { error } = await db.from("product_boxes").update({ box_price: price, active: true }).eq("id", box.id);
-        if (error) return fromDbError(error);
-      } else if (!keep && box.active) {
-        const { error } = await db.from("product_boxes").update({ active: false }).eq("id", box.id);
-        if (error) return fromDbError(error);
-      }
-      wanted.delete(box.bottles);
-    }
-    if (wanted.size) {
-      const fresh = [...wanted].map(([bottles, price]) => ({ product_id: productId, bottles, box_price: price }));
-      const { error } = await db.from("product_boxes").insert(fresh);
-      if (error) return fromDbError(error);
-    }
+    const error = await syncBoxes(db, productId, v.unit === "unit" ? boxes : []);
+    if (error) return fromDbError(error);
   }
 
   revalidateAll();
   return success(id ? "Product updated" : "Product created");
+}
+
+/**
+ * Makes a product's box sizes (pieces only) and their lower prices match the
+ * form: adds new ones, updates prices, switches off the ones taken away. Never
+ * deletes: old order lines still say "box of 24". Returns the first error.
+ */
+async function syncBoxes(db: DB, productId: string, boxes: ProductInput["boxes"]) {
+  const { data: existing, error: readError } = await db
+    .from("product_boxes")
+    .select("id, bottles, box_price, active, tiers:product_box_tiers(id, min_boxes, box_price, active)")
+    .eq("product_id", productId);
+  if (readError) return readError;
+
+  const wanted = new Map(boxes.map((b) => [b.bottles, b]));
+  const newTiers: { box_id: string; min_boxes: number; box_price: number }[] = [];
+  for (const box of existing) {
+    const want = wanted.get(box.bottles);
+    wanted.delete(box.bottles);
+    if (!want) {
+      if (!box.active) continue;
+      const { error } = await db.from("product_boxes").update({ active: false }).eq("id", box.id);
+      if (error) return error;
+      continue;
+    }
+    const current = box.box_price === null ? null : Number(box.box_price);
+    if (!box.active || current !== want.price) {
+      const { error } = await db.from("product_boxes").update({ box_price: want.price, active: true }).eq("id", box.id);
+      if (error) return error;
+    }
+    const steps = new Map(want.tiers.map((t) => [t.from, t.price]));
+    for (const tier of box.tiers) {
+      const price = steps.get(tier.min_boxes);
+      steps.delete(tier.min_boxes);
+      if (price === undefined ? !tier.active : tier.active && Number(tier.box_price) === price) continue;
+      const { error } = await db
+        .from("product_box_tiers")
+        .update(price === undefined ? { active: false } : { box_price: price, active: true })
+        .eq("id", tier.id);
+      if (error) return error;
+    }
+    for (const [from, price] of steps) newTiers.push({ box_id: box.id, min_boxes: from, box_price: price });
+  }
+
+  if (wanted.size) {
+    const { data: added, error } = await db
+      .from("product_boxes")
+      .insert([...wanted.values()].map((b) => ({ product_id: productId, bottles: b.bottles, box_price: b.price })))
+      .select("id, bottles");
+    if (error) return error;
+    for (const box of added) {
+      for (const t of wanted.get(box.bottles)?.tiers ?? []) newTiers.push({ box_id: box.id, min_boxes: t.from, box_price: t.price });
+    }
+  }
+  if (newTiers.length) {
+    const { error } = await db.from("product_box_tiers").insert(newTiers);
+    if (error) return error;
+  }
+  return null;
 }
 
 export async function setProductActive(id: string, active: boolean): Promise<ActionResult> {

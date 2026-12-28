@@ -12,7 +12,7 @@ import { FEATURES } from "@/lib/features";
 import { type Currency, CUSTOMER_TYPE_LABELS, FACILITY_TYPE_LABELS, type ProductUnit } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CheckboxField, FormDialog } from "./form-dialog";
-import type { FacilityOption } from "./types";
+import type { BoxOption, FacilityOption } from "./types";
 import { useActionRunner } from "./use-server-action";
 
 // ---------------------------------------------------------------- facility
@@ -102,43 +102,174 @@ export type ProductRow = {
   packLitres: number | null;
   /** "Price changes often": typed on each order by an owner or manager. */
   priceVaries: boolean;
-  /** Active box sizes, with an optional box price in the product's currency. */
-  boxes: { bottles: number; price: number | null }[];
+  /** No price for a single piece: sold in its boxes only. */
+  boxesOnly: boolean;
+  /** Active box sizes, with an optional box price and lower prices, in the product's currency. */
+  boxes: BoxOption[];
 };
 
-/** Box sizes as rows (bottles, optional box price), sent as one JSON field. */
-function BoxSizesField({ initial, error }: { initial: ProductRow["boxes"]; error?: string }) {
-  const [rows, setRows] = useState(() => initial.map((b) => ({ bottles: String(b.bottles), price: b.price == null ? "" : String(b.price) })));
+type BoxRow = { bottles: string; price: string; tiers: { from: string; price: string }[] };
+
+/** A typed number; text that isn't one is sent as it is, so the server says what is wrong instead of dropping it. */
+const typedNumber = (s: string) => {
+  const n = Number(s.replace(/,/g, ""));
+  return Number.isFinite(n) ? n : s;
+};
+const typedPrice = (s: string) => (s.trim() === "" ? null : typedNumber(s));
+
+/** Box sizes as rows (bottles, box price), each with its lower prices from a number of boxes; sent as one JSON field. */
+function BoxSizesField({ initial, needPrice, error }: { initial: BoxOption[]; needPrice: boolean; error?: string }) {
+  const [rows, setRows] = useState<BoxRow[]>(() =>
+    initial.map((b) => ({
+      bottles: String(b.bottles),
+      price: b.price == null ? "" : String(b.price),
+      tiers: b.tiers.map((t) => ({ from: String(t.from), price: String(t.price) })),
+    })),
+  );
   const json = JSON.stringify(
     rows
       .filter((r) => r.bottles.trim() !== "")
-      .map((r) => ({ bottles: Number(r.bottles.replace(/,/g, "")), price: r.price.trim() === "" ? null : Number(r.price.replace(/,/g, "")) })),
+      .map((r) => ({
+        bottles: typedNumber(r.bottles),
+        price: typedPrice(r.price),
+        tiers: r.tiers.filter((t) => t.from.trim() !== "" || t.price.trim() !== "").map((t) => ({ from: typedPrice(t.from), price: typedPrice(t.price) })),
+      })),
   );
-  const set = (i: number, key: "bottles" | "price", value: string) => setRows((all) => all.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
+  const change = (i: number, patch: (row: BoxRow) => BoxRow) => setRows((all) => all.map((r, j) => (j === i ? patch(r) : r)));
+  const changeTier = (i: number, k: number, patch: Partial<BoxRow["tiers"][number]>) =>
+    change(i, (r) => ({ ...r, tiers: r.tiers.map((t, j) => (j === k ? { ...t, ...patch } : t)) }));
   return (
     <Field
       label="Boxes"
-      optional
+      optional={!needPrice}
       error={error}
-      hint="Pieces only. Bottles in each box; leave the box price empty to charge its bottles at the bottle price."
+      hint={
+        needPrice
+          ? "Bottles in each box and its price. A lower price counts for every box, from the number of boxes you give."
+          : "Pieces only. Bottles in each box; leave the box price empty to charge its bottles at the bottle price."
+      }
     >
       <input type="hidden" name="boxes" value={json} />
-      <div className="grid gap-2">
+      <div className="grid gap-3">
         {rows.map((r, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <Input aria-label="Bottles per box" inputMode="numeric" value={r.bottles} onChange={(e) => set(i, "bottles", e.target.value)} placeholder="24" className="w-20" />
-            <span className="shrink-0 text-sm text-muted-foreground">bottles · box price</span>
-            <Input aria-label="Box price" inputMode="decimal" value={r.price} onChange={(e) => set(i, "price", e.target.value)} placeholder="optional" className="w-28" />
-            <Button type="button" variant="ghost" size="icon-sm" onClick={() => setRows((all) => all.filter((_, j) => j !== i))} aria-label="Remove this box size">
-              <Trash2Icon />
+          <div key={i} className="grid gap-2" data-box={r.bottles}>
+            <div className="flex items-center gap-2">
+              <Input aria-label="Bottles per box" inputMode="numeric" value={r.bottles} onChange={(e) => change(i, (b) => ({ ...b, bottles: e.target.value }))} placeholder="24" className="w-20" />
+              <span className="shrink-0 text-sm text-muted-foreground">bottles · box price</span>
+              <Input
+                aria-label="Box price"
+                inputMode="decimal"
+                value={r.price}
+                onChange={(e) => change(i, (b) => ({ ...b, price: e.target.value }))}
+                placeholder={needPrice ? "100.00" : "optional"}
+                className="w-28"
+              />
+              <Button type="button" variant="ghost" size="icon-sm" onClick={() => setRows((all) => all.filter((_, j) => j !== i))} aria-label="Remove this box size">
+                <Trash2Icon />
+              </Button>
+            </div>
+            {r.tiers.map((t, k) => (
+              <div key={k} className="flex items-center gap-2 pl-6">
+                <span className="shrink-0 text-sm text-muted-foreground">from</span>
+                <Input aria-label="From how many boxes" inputMode="numeric" value={t.from} onChange={(e) => changeTier(i, k, { from: e.target.value })} placeholder="21" className="w-16" />
+                <span className="shrink-0 text-sm text-muted-foreground">boxes, each</span>
+                <Input aria-label="Lower box price" inputMode="decimal" value={t.price} onChange={(e) => changeTier(i, k, { price: e.target.value })} placeholder="96.00" className="w-28" />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => change(i, (b) => ({ ...b, tiers: b.tiers.filter((_, j) => j !== k) }))}
+                  aria-label="Remove this lower price"
+                >
+                  <Trash2Icon />
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-4 justify-self-start text-muted-foreground"
+              onClick={() => change(i, (b) => ({ ...b, tiers: [...b.tiers, { from: "", price: "" }] }))}
+            >
+              <PlusIcon /> Add a lower price for more boxes
             </Button>
           </div>
         ))}
-        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => setRows((all) => [...all, { bottles: "", price: "" }])}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="justify-self-start"
+          onClick={() => setRows((all) => [...all, { bottles: "", price: "", tiers: [] }])}
+        >
           <PlusIcon /> Add a box size
         </Button>
       </div>
     </Field>
+  );
+}
+
+/**
+ * How a product is sold and priced: by the piece or litre, its price, and its
+ * boxes. "Sold in boxes only" takes the single price away. A component of its
+ * own, so it starts from the saved product each time the dialog opens.
+ */
+function PriceFields({ product, err }: { product?: ProductRow; err: (name: string) => string | undefined }) {
+  const [boxesOnly, setBoxesOnly] = useState(product?.boxesOnly ?? false);
+  return (
+    <>
+      <div className={cn("grid grid-cols-2 gap-3", FEATURES.stock ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
+        <Field label="Sold by" error={err("unit")}>
+          {/* By the piece is the normal case (22 Dec 2026: AMO sells nothing by the litre). */}
+          <NativeSelect name="unit" defaultValue={product?.unit ?? "unit"}>
+            <option value="unit">Piece</option>
+            <option value="L">Litre (bulk)</option>
+          </NativeSelect>
+        </Field>
+        <Field label="Currency" error={err("currency")}>
+          <NativeSelect name="currency" defaultValue={product?.currency ?? "USD"}>
+            <option value="KHR">KHR ៛</option>
+            <option value="USD">USD $</option>
+          </NativeSelect>
+        </Field>
+        {boxesOnly ? (
+          <input type="hidden" name="sell_price" value="0" />
+        ) : (
+          <Field label="Selling price" error={err("sell_price")}>
+            <Input name="sell_price" inputMode="decimal" defaultValue={product && !product.boxesOnly ? product.price : ""} required />
+          </Field>
+        )}
+        {FEATURES.stock ? (
+          <Field label="Low stock at" error={err("low_stock_at")}>
+            <Input name="low_stock_at" inputMode="decimal" defaultValue={product?.lowStockAt ?? 0} required />
+          </Field>
+        ) : null}
+      </div>
+      {/* Kept as it is while stock is hidden (FEATURES.stock). */}
+      {FEATURES.stock ? null : <input type="hidden" name="low_stock_at" value={product?.lowStockAt ?? 0} />}
+      <CheckboxField
+        name="boxes_only"
+        label="Sold in boxes only (no single bottles)"
+        checked={boxesOnly}
+        onChange={setBoxesOnly}
+        hint="One bottle can still be given as a free sample"
+      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Litres in one piece" optional error={err("pack_litres")} hint="e.g. 0.8 for a 0.8 L bottle, 200 for a barrel">
+          <Input name="pack_litres" inputMode="decimal" defaultValue={product?.packLitres ?? ""} />
+        </Field>
+        <div className="sm:pt-7">
+          <CheckboxField
+            name="price_varies"
+            label="Price changes often"
+            defaultChecked={product?.priceVaries ?? false}
+            hint="e.g. barrels: an owner or manager types the price on each order"
+          />
+        </div>
+      </div>
+      <BoxSizesField initial={product?.boxes ?? []} needPrice={boxesOnly} error={err("boxes")} />
+    </>
   );
 }
 
@@ -185,45 +316,7 @@ export function ProductDialog({
           <Field label="Name (Khmer)" optional error={err("name_km")}>
             <Input name="name_km" defaultValue={product?.nameKm ?? ""} lang="km" />
           </Field>
-          <div className={cn("grid grid-cols-2 gap-3", FEATURES.stock ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
-            <Field label="Sold by" error={err("unit")}>
-              {/* By the piece is the normal case (22 Dec 2026: AMO sells nothing by the litre). */}
-              <NativeSelect name="unit" defaultValue={product?.unit ?? "unit"}>
-                <option value="unit">Piece</option>
-                <option value="L">Litre (bulk)</option>
-              </NativeSelect>
-            </Field>
-            <Field label="Currency" error={err("currency")}>
-              <NativeSelect name="currency" defaultValue={product?.currency ?? "USD"}>
-                <option value="KHR">KHR ៛</option>
-                <option value="USD">USD $</option>
-              </NativeSelect>
-            </Field>
-            <Field label="Selling price" error={err("sell_price")}>
-              <Input name="sell_price" inputMode="decimal" defaultValue={product?.price ?? ""} required />
-            </Field>
-            {FEATURES.stock ? (
-              <Field label="Low stock at" error={err("low_stock_at")}>
-                <Input name="low_stock_at" inputMode="decimal" defaultValue={product?.lowStockAt ?? 0} required />
-              </Field>
-            ) : null}
-          </div>
-          {/* Kept as it is while stock is hidden (FEATURES.stock). */}
-          {FEATURES.stock ? null : <input type="hidden" name="low_stock_at" value={product?.lowStockAt ?? 0} />}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Litres in one piece" optional error={err("pack_litres")} hint="e.g. 0.8 for a 0.8 L bottle, 200 for a barrel">
-              <Input name="pack_litres" inputMode="decimal" defaultValue={product?.packLitres ?? ""} />
-            </Field>
-            <div className="sm:pt-7">
-              <CheckboxField
-                name="price_varies"
-                label="Price changes often"
-                defaultChecked={product?.priceVaries ?? false}
-                hint="e.g. barrels: an owner or manager types the price on each order"
-              />
-            </div>
-          </div>
-          <BoxSizesField initial={product?.boxes ?? []} error={err("boxes")} />
+          <PriceFields product={product} err={err} />
           {isOwner ? (
             <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-3">
               <Field

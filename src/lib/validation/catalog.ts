@@ -25,6 +25,26 @@ export const facilitySchema = z.object({
   active: checkbox,
 });
 
+/** One box size with its lower prices: { bottles: 24, price: 100, tiers: [{ from: 21, price: 96 }] }. */
+const boxSchema = z.object({
+  bottles: z.number({ error: "Bottles per box must be a number" }).int("Whole bottles only").min(2, "A box holds at least 2").max(1000),
+  price: z.number({ error: "The box price must be a number" }).finite().min(0, "The box price cannot be negative").nullable(),
+  tiers: z
+    .array(
+      z.object({
+        from: z
+          .number({ error: "Say from how many boxes the lower price counts" })
+          .int("Whole boxes only")
+          .min(2, "A lower price starts at 2 boxes or more")
+          .max(100000),
+        price: z.number({ error: "Fill in every lower price" }).finite().positive("A lower price must be more than 0"),
+      }),
+    )
+    .max(10, "At most 10 lower prices per box size")
+    .refine((tiers) => new Set(tiers.map((t) => t.from)).size === tiers.length, "Each number of boxes only once")
+    .default([]),
+});
+
 export const productSchema = z.object({
   id: optionalId,
   sku: code("SKU"),
@@ -45,7 +65,9 @@ export const productSchema = z.object({
   ),
   /** "Price changes often": an owner or manager may set the price on each order (e.g. barrels). */
   price_varies: checkbox,
-  /** Box sizes, sent by the form as JSON: [{ bottles: 24, price: 90 }, { bottles: 6, price: null }]. */
+  /** No price for a single piece: sold in its boxes only (one piece can still be a free sample). */
+  boxes_only: checkbox,
+  /** Box sizes with their lower prices, sent by the form as JSON (see boxSchema). */
   boxes: z.preprocess(
     (v) => {
       if (typeof v !== "string" || v.trim() === "") return [];
@@ -56,16 +78,22 @@ export const productSchema = z.object({
       }
     },
     z
-      .array(
-        z.object({
-          bottles: z.number({ error: "Bottles per box must be a number" }).int("Whole bottles only").min(2, "A box holds at least 2").max(1000),
-          price: z.number().finite().min(0, "The box price cannot be negative").nullable(),
-        }),
-        { error: "Check the box sizes" },
-      )
+      .array(boxSchema, { error: "Check the box sizes" })
       .max(10, "At most 10 box sizes")
       .refine((boxes) => new Set(boxes.map((b) => b.bottles)).size === boxes.length, "Each box size only once"),
   ),
+}).superRefine((v, ctx) => {
+  // Boxes only: without a box, or with a box that has no price, it could not be sold.
+  if (!v.boxes_only) return;
+  const problem =
+    v.unit !== "unit"
+      ? "Only products sold by the piece can be sold in boxes only"
+      : v.boxes.length === 0
+        ? "Sold in boxes only: add at least one box size"
+        : v.boxes.some((b) => !b.price)
+          ? "Sold in boxes only: every box size needs a price"
+          : null;
+  if (problem) ctx.addIssue({ code: "custom", path: ["boxes"], message: problem });
 });
 
 export const tankSchema = z

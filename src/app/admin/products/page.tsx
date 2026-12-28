@@ -7,6 +7,7 @@ import { fetchProductStock, param } from "@/lib/data";
 import { FEATURES } from "@/lib/features";
 import { createClient } from "@/lib/db/server";
 import { formatDate, formatRate } from "@/lib/format";
+import { fetchProductBoxes } from "@/lib/options";
 import { ProductsTable, type ProductTableRow } from "./products-table";
 
 export const metadata = { title: "Products" };
@@ -19,9 +20,9 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
   const category = param(sp.category);
 
   const db = await createClient();
-  const [productsRes, boxesRes, stock, facilitiesRes, costs, rateRes] = await Promise.all([
+  const [productsRes, boxes, stock, facilitiesRes, costs, rateRes] = await Promise.all([
     db.from("products").select("*").order("name_en"),
-    db.from("product_boxes").select("product_id, bottles, box_price").eq("active", true).order("bottles"),
+    fetchProductBoxes(db),
     FEATURES.stock ? fetchProductStock(db) : Promise.resolve({ total: new Map<string, number>(), byFacility: new Map<string, { facilityId: string; qty: number }[]>() }),
     db.from("facilities").select("id, code, name"),
     // Owner only. For anyone else RLS returns no rows, and we do not even ask.
@@ -68,9 +69,8 @@ export default async function ProductsPage(props: PageProps<"/admin/products">) 
       active: p.active,
       packLitres: p.pack_litres == null ? null : Number(p.pack_litres),
       priceVaries: p.price_varies,
-      boxes: (boxesRes.data ?? [])
-        .filter((b) => b.product_id === p.id)
-        .map((b) => ({ bottles: b.bottles, price: b.box_price == null ? null : Number(b.box_price) })),
+      boxesOnly: p.boxes_only,
+      boxes: boxes.get(p.id) ?? [],
     },
     updatedAt: p.updated_at,
     stock: stock.total.get(p.id) ?? 0,

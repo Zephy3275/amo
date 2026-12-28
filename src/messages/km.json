@@ -142,7 +142,9 @@
     "freeSample": "គំរូឥតគិតថ្លៃ",
     "price": "តម្លៃ",
     "listPrice": "តម្លៃក្នុងបញ្ជី {price}",
-    "priceChanges": "កំណត់តម្លៃនៅពេលបញ្ជាទិញនីមួយៗ"
+    "priceChanges": "កំណត់តម្លៃនៅពេលបញ្ជាទិញនីមួយៗ",
+    "boxStep": "From {n} boxes {price}",
+    "boxesTogether": "{n} boxes of this size in total"
   },
   "payment": {
     "title": "កត់ត្រាការបង់ប្រាក់",

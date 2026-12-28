@@ -183,6 +183,24 @@ await check("sales", "cannot type a price on an order line", async () => {
   return Boolean(error);
 });
 
+// Prices by quantity (Phase 8b). The price change re-sends each step's own
+// price, so even a broken rule could not alter the owner's list.
+await check("anon", "cannot read price steps", async () => refused(anon.from("product_box_tiers").select("id")));
+await check("sales", "reads price steps", async () => (await sales.db.from("product_box_tiers").select("id")).error === null);
+await check("sales", "cannot add or change a price step", async () => {
+  const [step] = await rows(owner.db.from("product_box_tiers").select("id, box_id, box_price").limit(1));
+  if (!step) throw new Error("no price steps here: npm run seed:amo-demo");
+  const added = await sales.db.from("product_box_tiers").insert({ box_id: step.box_id, min_boxes: 99999, box_price: 1 });
+  return Boolean(added.error) && (await refused(sales.db.from("product_box_tiers").update({ box_price: step.box_price }).eq("id", step.id).select("id")));
+});
+await check("sales", "cannot sell a single bottle of a product sold in boxes only", async () => {
+  const [c] = await rows(sales.db.from("customers").select("id").eq("active", true).limit(1));
+  const [p] = await rows(sales.db.from("products").select("id").eq("boxes_only", true).eq("active", true).limit(1));
+  if (!p) throw new Error("no boxes-only product here: npm run seed:amo-demo");
+  const { error } = await sales.db.rpc("create_order", { p_customer_id: c.id, p_facility_id: null, p_currency: "USD", p_items: [{ product_id: p.id, qty: 1 }] });
+  return /sold in boxes only/.test(error?.message ?? "");
+});
+
 // The order counter (Phase 8, no gaps) is for the database only. The write
 // sends just a timestamp, so even a broken rule could not reset the numbers.
 await check("anon", "cannot read the order counter", async () => refused(anon.from("doc_counters").select("name")));

@@ -142,7 +142,9 @@
     "freeSample": "Free sample",
     "price": "Price",
     "listPrice": "List price {price}",
-    "priceChanges": "Price set on each order"
+    "priceChanges": "Price set on each order",
+    "boxStep": "From {n} boxes {price}",
+    "boxesTogether": "{n} boxes of this size in total"
   },
   "payment": {
     "title": "Record payment",
