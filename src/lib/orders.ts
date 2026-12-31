@@ -2,6 +2,7 @@ import type { DB } from "@/lib/db/server";
 import type { Database } from "@/lib/database.types";
 import { type OrderBalance, toOrderBalance } from "@/lib/data";
 import { FEATURES } from "@/lib/features";
+import { shownPhoto } from "@/lib/photos";
 
 export type OrderItem = {
   id: string;
@@ -39,7 +40,7 @@ export type OrderBundle = {
   movements: { id: string; type: string; qty: number; createdAt: string; tank: string | null; unit: "L" | "unit" | null }[];
   createdByName: string | null;
   /** What the order page shows about the customer besides the name and first phone number. */
-  customer: { phone2: string | null; address: string | null; mapUrl: string | null; photo: string | null };
+  customer: { phone2: string | null; address: string | null; mapUrl: string | null; /** As in CustomerRow. */ photo: string | null | undefined };
 };
 
 /** The rate an order's prices were converted at, when at least one line was converted. */
@@ -76,7 +77,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
           .order("created_at")
       : Promise.resolve({ data: [] as never[] }),
     order.createdBy ? db.from("profiles").select("full_name").eq("id", order.createdBy).maybeSingle() : Promise.resolve({ data: null }),
-    db.from("customers").select("phone2, address, map_url, photo").eq("id", order.customerId).maybeSingle(),
+    db.from("customers").select("phone2, address, map_url, photo, for_everyone").eq("id", order.customerId).maybeSingle(),
     // Sales staff can't read other people's profiles; on a shared customer they still see who made the order.
     db.rpc("salespeople_names"),
   ]);
@@ -122,7 +123,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
       phone2: customerRes.data?.phone2 ?? null,
       address: customerRes.data?.address ?? null,
       mapUrl: customerRes.data?.map_url ?? null,
-      photo: customerRes.data?.photo ?? null,
+      photo: !customerRes.data || customerRes.data.for_everyone ? undefined : shownPhoto(customerRes.data.photo),
     },
   };
 }

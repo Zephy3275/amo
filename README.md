@@ -32,7 +32,8 @@ Without `.env.local` the app still starts and the login page shows these steps.
 `npm run test:db` needs no Neon at all: it checks the migrations, seed and RLS on an in-memory Postgres (PGlite).
 
 The running app needs only `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` and `NEON_DATA_API_URL` (all server-only,
-never `NEXT_PUBLIC_`); the `DATABASE_URL`s are for the scripts.
+never `NEXT_PUBLIC_`); the `DATABASE_URL`s are for the scripts. Photos of customers' shops need three more (see "Photos");
+without them the app simply has no photos.
 
 ### Test users (password `Amo-demo-2026`)
 
@@ -61,6 +62,7 @@ The seed reproduces the prototype: 8 tanks holding **446,000 L** of 640,000 L, 9
 | `npm run seed:amo-demo` | AMO-style demo products (bottles with boxes of 6/8/24, a 5 L can, barrels whose price changes often, two bottles sold in boxes only that get cheaper by quantity; every price is made up). Development only (`ALLOW_SEED=1`); safe to re-run. `test:rls` needs them (and `npm run seed`) |
 | `npm run test:rls` | Forbidden reads/writes for anonymous, sales, ops, manager, owner, through the Data API with each user's JWT |
 | `npm run test:db` | Offline: migrations + seed + 377 ledger/RLS/flow checks on PGlite with a stand-in for Neon |
+| `npm run test:photos` | Offline: requests to the photo storage are signed as in Amazon's published examples |
 | `node --env-file=.env.prod.local scripts/setup-production.mjs` | Production only, once (see "Going live"): the one facility, the owner's login and profile, her Neon Auth admin role. Refuses demo data, mixed-up settings and `ALLOW_SEED`; safe to re-run |
 
 ### Changing the database
@@ -144,6 +146,26 @@ Since 24 Dec 2026 (PLAN2 Phase 8). Try changes and run the click-through on the 
   e-mail is sent, so there is no "change my own e-mail"). With only one facility (production), the
   Users page shows no facility at all: staff logins get it automatically.
 - **Company name**: `src/lib/brand.ts` (sidebar, login, browser tab, invoice). The logo is text until the real one exists.
+
+## Photos
+
+One picture per customer, never required (PLAN2 Phase 8d): on the order screen, the order page, the salesperson's customer
+cards and in "Edit customer". Take one, choose one or drop one in.
+
+- **Where:** a private bucket in **Neon Object Storage**, not in the database. It is a storage of its own on Neon's free plan
+  (5 GB per project, read 31 Dec 2026: [plans](https://neon.com/docs/introduction/plans),
+  [storage](https://neon.com/docs/storage/overview)), so photos don't use up the database's 1 GB. The browser makes each
+  picture small first (at most 1280 px, about 100 to 200 KB: `lib/shrink-photo.ts`), so 5 GB hold more than 25,000. Any other
+  S3-compatible storage works with the same three settings; `lib/s3.ts` signs the requests itself, no extra package.
+- **Who sees one:** whoever may see the customer. `/api/photos/...` reads the customer as the signed-in person first; the bucket
+  is private and its keys stay on the server. `customers.photo` holds the place of the file, checked by the database.
+- **Watch:** opening photos counts toward the project's network transfer (5 GB a month on the free plan, shared with the
+  database, and the project pauses when it is used up). A picture never changes under its address, so each browser loads it once.
+- **Not in the nightly backup** (that is the database). Nothing is deleted: a replaced photo stays in the bucket.
+
+**To switch it on, for each Neon branch by itself:** Neon console → the branch → **Object storage** → create a bucket named
+`customer-photos`, **Private** → **Connect → Storage** for the address and the two keys. They go into the branch's env file and into
+the matching Vercel project as `PHOTOS_ENDPOINT`, `PHOTOS_KEY_ID` and `PHOTOS_SECRET`, then redeploy.
 
 ## How the rules are enforced
 

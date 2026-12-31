@@ -2,6 +2,7 @@ import type { DB } from "@/lib/db/server";
 import type { BoxOption, CustomerRow, FacilityOption, Me, ProductOption, Salesperson, StockOption, TankOption } from "@/components/forms/types";
 import type { AuthedUser } from "@/lib/auth";
 import { fetchAll, fetchProductStock, fetchTankLevels, type TankLevel } from "@/lib/data";
+import { shownPhoto } from "@/lib/photos";
 import { fetchSettings } from "@/lib/settings";
 
 export function toTankOption(t: TankLevel): TankOption {
@@ -68,7 +69,7 @@ export async function fetchCustomers(db: DB, opts: { activeOnly?: boolean } = {}
     area: c.area,
     address: c.address,
     mapUrl: c.map_url,
-    photo: c.photo,
+    photo: c.for_everyone ? undefined : shownPhoto(c.photo),
     salespersonId: c.salesperson_id,
     sharedWith: c.shares.map((s) => s.salesperson_id),
     forEveryone: c.for_everyone,

@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { saveCustomer, whoseCustomer } from "@/lib/actions/catalog";
 import { pointLink } from "@/lib/maps";
 import { isNameless, isWholePhone, phoneKey } from "@/lib/phone";
+import { CustomerPhoto } from "./customer-photo";
 import { CheckboxField, FormDialog } from "./form-dialog";
 import type { CustomerRow, Me, Salesperson } from "./types";
 
@@ -186,6 +187,8 @@ function CustomerFields({ customer, start, people, me, existing, err }: Shared &
         <Input name="address" defaultValue={customer?.address ?? ""} autoComplete="off" />
       </Field>
       <MapLinkField initial={customer?.mapUrl ?? ""} error={err("map_url")} />
+      {/* saved by itself, not with this form; a new customer gets one afterwards */}
+      {customer ? <CustomerPhoto customerId={customer.id} photo={customer.photo} /> : null}
 
       <Field label={t("termsField")} error={err("terms_days")} hint={t("termsHint")}>
         <Input name="terms_days" type="number" min={0} max={365} defaultValue={customer?.termsDays ?? 0} />

@@ -4,6 +4,7 @@ import { MapPinIcon, PhoneIcon, SearchIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { CustomerDialog } from "@/components/forms/customer-dialog";
+import { CustomerPhoto } from "@/components/forms/customer-photo";
 import type { CustomerRow, Me, Salesperson } from "@/components/forms/types";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -73,8 +74,9 @@ export function MyCustomers({
             const map = mapHref(c);
             return (
               <li key={c.id} data-customer={c.name} className={cn("flex flex-col gap-3 rounded-2xl border bg-card p-4", !c.active && "opacity-60")}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
+                <div className="flex items-start gap-3">
+                  <CustomerPhoto customerId={c.id} photo={c.photo} />
+                  <div className="min-w-0 flex-1">
                     <p className="text-base font-semibold break-words">{c.name}</p>
                     <p className="text-xs text-muted-foreground">
                       {whose(c)}

@@ -5,11 +5,12 @@ import { useTranslations } from "next-intl";
 import { mapHref } from "@/lib/maps";
 import { telHref } from "@/lib/phone";
 import { CustomerDialog } from "./customer-dialog";
+import { CustomerPhoto } from "./customer-photo";
 import type { CustomerRow, Me, Salesperson } from "./types";
 
 /**
- * The chosen customer on the order screen: phone numbers and place, filled in
- * from what is saved about them. "Edit" changes the customer itself, so it is
+ * The chosen customer on the order screen: phone numbers, place and photo,
+ * filled in from what is saved about them. "Edit" changes the customer itself, so it is
  * right on the next order too. Nothing for the walk-in customer.
  */
 export function CustomerCard({
@@ -33,8 +34,9 @@ export function CustomerCard({
   if (customer.forEveryone && !phones.length && !place && !map) return null;
 
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border bg-muted/30 p-3 text-sm" data-qa="customer-card">
-      <dl className="grid min-w-0 gap-2">
+    <div className="flex items-start gap-3 rounded-xl border bg-muted/30 p-3 text-sm" data-qa="customer-card">
+      <CustomerPhoto customerId={customer.id} photo={customer.photo} />
+      <dl className="grid min-w-0 flex-1 gap-2">
         <div className="flex min-w-0 items-start gap-2">
           <dt className="mt-0.5 shrink-0">
             <PhoneIcon className="size-4 text-muted-foreground" aria-label={t("phone")} />

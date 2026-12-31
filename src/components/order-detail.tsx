@@ -1,6 +1,7 @@
 import { ArrowLeftIcon, MapPinIcon, PhoneIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { CustomerPhoto } from "@/components/forms/customer-photo";
 import { OrderActions } from "@/components/forms/order-actions";
 import { PaymentDialog, VoidPaymentButton } from "@/components/forms/payment-form";
 import { MovementTypeBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges";
@@ -67,6 +68,7 @@ export async function OrderDetail({
               .join(" · ")}
             {createdByName ? ` · ${t("createdBy")} ${createdByName}` : ""}
           </p>
+          <CustomerPhoto customerId={order.customerId} photo={customer.photo} className="mt-3" />
           {phones.length || map ? (
             <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-sm" data-qa="customer-contact">
               {phones.map((phone) => (

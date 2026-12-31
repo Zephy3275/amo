@@ -1,11 +1,12 @@
 "use server";
 
 import { authorize } from "@/lib/auth";
-import { type ActionResult, fromDbError, fromZodError, success } from "@/lib/action-result";
+import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { formatRate, khDate } from "@/lib/format";
 import { createClient, type DB } from "@/lib/db/server";
 import { isWholePhone, phoneKey } from "@/lib/phone";
-import { customerSchema, exchangeRateSchema, facilitySchema, type ProductInput, productSchema, tankSchema } from "@/lib/validation/catalog";
+import { savePhoto } from "@/lib/photos";
+import { customerPhotoSchema, customerSchema, exchangeRateSchema, facilitySchema, type ProductInput, productSchema, tankSchema } from "@/lib/validation/catalog";
 import { formToObject } from "@/lib/validation/common";
 import { revalidateAll } from "./revalidate";
 
@@ -218,6 +219,37 @@ export async function saveCustomer(formData: FormData): Promise<ActionResult<{ i
 
   revalidateAll();
   return success(message, { id: data.id });
+}
+
+/** The picture of a customer's shop, for anyone who may edit that customer. A new one replaces the old one. */
+export async function saveCustomerPhoto(formData: FormData): Promise<ActionResult> {
+  const auth = await authorize("owner", "manager", "staff_sales");
+  if (!auth.ok) return auth;
+  const parsed = customerPhotoSchema.safeParse(formToObject(formData));
+  if (!parsed.success) return fromZodError(parsed.error);
+  const db = await createClient();
+  // Read as this person before anything is saved: a customer they don't see is "not found".
+  const { data: customer } = await db.from("customers").select("id").eq("id", parsed.data.id).eq("for_everyone", false).maybeSingle();
+  if (!customer) return failure("Customer not found");
+
+  const saved = await savePhoto(customer.id, new Uint8Array(await parsed.data.photo.arrayBuffer()));
+  if ("error" in saved) return failure(saved.error);
+  return setPhoto(db, customer.id, saved.place, "Photo saved");
+}
+
+export async function removeCustomerPhoto(id: string): Promise<ActionResult> {
+  const auth = await authorize("owner", "manager", "staff_sales");
+  if (!auth.ok) return auth;
+  if (!customerPhotoSchema.shape.id.safeParse(id).success) return failure("Customer not found");
+  return setPhoto(await createClient(), id, null, "Photo removed");
+}
+
+async function setPhoto(db: DB, customerId: string, photo: string | null, message: string): Promise<ActionResult> {
+  const { data, error } = await db.from("customers").update({ photo }).eq("id", customerId).select("id");
+  if (error) return fromDbError(error);
+  if (!data.length) return fromDbError({ code: "42501", message: "permission denied" });
+  revalidateAll();
+  return success(message);
 }
 
 /**

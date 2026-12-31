@@ -145,6 +145,12 @@ export const customerSchema = z.object({
   shared_with: z.array(z.uuid()).max(50).default([]),
 }).refine((v) => v.name || v.phone || v.phone2, { path: ["phone"], message: "Fill in a phone number or a name" });
 
+/** The picture of a customer's shop. The browser makes it small first (lib/shrink-photo.ts). */
+export const customerPhotoSchema = z.object({
+  id,
+  photo: z.file({ error: "Choose a photo" }).min(1, "Choose a photo").max(1_000_000, "That photo is too large"),
+});
+
 export type FacilityInput = z.infer<typeof facilitySchema>;
 export type ProductInput = z.infer<typeof productSchema>;
 export type TankInput = z.infer<typeof tankSchema>;

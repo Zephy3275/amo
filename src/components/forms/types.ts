@@ -70,8 +70,8 @@ export type CustomerRow = {
   address: string | null;
   /** A Google Maps link. */
   mapUrl: string | null;
-  /** The picture of the shop: its place in the file storage (lib/photos.ts). */
-  photo: string | null;
+  /** The picture of the shop: its place in the file storage (lib/photos.ts). undefined: no photos here (not switched on, or the walk-in customer). */
+  photo: string | null | undefined;
   /** Whose customer it is. */
   salespersonId: string | null;
   /** Who else looks after it. */
