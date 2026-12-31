@@ -89,9 +89,14 @@ export function formatSold(litres: number, units: number): string {
 
 const boxes = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
 
-/** Boxes for sales pay, parts of a box included: "12.5 boxes", "1 box", "0.333 boxes". */
+/** Boxes for sales pay, parts of a box included: "12.5", "0.958" (23 bottles). */
+export function formatBoxCount(n: number): string {
+  return boxes.format(n);
+}
+
+/** "12.5 boxes", "1 box", "0.333 boxes". */
 export function formatBoxes(n: number): string {
-  return `${boxes.format(n)} ${n === 1 ? "box" : "boxes"}`;
+  return `${formatBoxCount(n)} ${n === 1 ? "box" : "boxes"}`;
 }
 
 export function formatNumber(n: number | null | undefined): string {

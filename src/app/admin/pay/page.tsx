@@ -11,22 +11,20 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { requireRole } from "@/lib/auth";
 import { param } from "@/lib/data";
 import { createClient } from "@/lib/db/server";
-import { addMonths, formatBoxes, formatDate, formatMoney, formatMonth, formatNumber, khMonth } from "@/lib/format";
-import { boxSteps, fetchPayMonth, fetchPayOrders, fetchPayRates, type PayNumbers, type PayOrder, type PayPerson, type PayRate, rateIn, rateParts, ratesAfter, type VoidedPay } from "@/lib/pay";
+import { addMonths, formatBoxCount, formatBoxes, formatDate, formatMoney, formatMonth, formatNumber, khMonth } from "@/lib/format";
+import { boxSteps, fetchPayMonth, fetchPayOrders, fetchPayRates, ofSales, type PayNumbers, type PayOrder, type PayPerson, type PayRate, rateIn, rateParts, ratesAfter, type VoidedPay } from "@/lib/pay";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Sales pay" };
 
-const boxesOf = (n: PayNumbers) => n.ownBoxes + n.sharedBoxes;
 const owes = (n: PayNumbers) => n.pay.USD > 0 || n.pay.KHR > 0;
 const totalPay = (rows: PayNumbers[]) => ({ KHR: rows.reduce((s, r) => s + r.pay.KHR, 0), USD: rows.reduce((s, r) => s + r.pay.USD, 0) });
 /** "$37.50", "$37.50 + ៛2,204". */
 const payText = (pay: PayNumbers["pay"]) => moneyLines(pay, "USD").join(" + ");
-/** How the dollars add up: "200 × $3.00 + 35 × $2.00 + $4.10 of sales". */
+/** How the dollars add up: "100 × $3.00 + 35.5 × $2.00 + $4.10 of sales". */
 function sumText(n: PayNumbers): string {
-  const steps = boxSteps(n);
-  const ofSales = Math.round((n.pay.USD - steps.reduce((s, x) => s + x.boxes * x.usd, 0)) * 100) / 100;
-  return [...steps.map((s) => `${formatNumber(s.boxes)} × ${formatMoney(s.usd, "USD")}`), ofSales > 0 ? `${formatMoney(ofSales, "USD")} of sales` : null].filter(Boolean).join(" + ");
+  const sales = ofSales(n);
+  return [...boxSteps(n).map((s) => `${formatBoxCount(s.boxes)} × ${formatMoney(s.usd, "USD")}`), sales >= 0.005 ? `${formatMoney(sales, "USD")} of sales` : null].filter(Boolean).join(" + ");
 }
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 /** The usual rate in words. */
@@ -63,7 +61,7 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
   const orders = chosen ? await fetchPayOrders(db, month, chosen.id) : [];
 
   const href = (m: string, person?: string) => `/admin/pay?month=${m}${person ? `&person=${person}#orders` : ""}`;
-  const boxes = sheet.people.reduce((s, p) => s + boxesOf(p), 0);
+  const boxes = sheet.people.reduce((s, p) => s + p.boxes, 0);
   const due = sheet.people.filter((p) => !p.paid && owes(p));
   const paid = sheet.people.flatMap((p) => (p.paid ? [p.paid] : []));
   const lastDue = last?.people.filter((p) => !p.paid && owes(p)) ?? [];
@@ -173,7 +171,6 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
                 const shown = p.paid ?? p; // a paid month shows the numbers it was paid by
                 const mine = rateIn(rates, p.id, month);
                 const hasOwn = mine !== null && (mine.usdPerBox !== null || mine.firstBoxes !== null || mine.ownPercent !== null || mine.sharedPercent !== null);
-                const left = Math.round((boxesOf(shown) - shown.fullBoxes) * 1000) / 1000;
                 const next = ratesAfter(rates, p.id, month)[0];
                 return (
                   <TableRow key={p.id} data-person={p.name} className={cn(p.id === chosen?.id && "bg-muted/40")}>
@@ -205,7 +202,6 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
                       <span className="text-base font-bold">{owes(shown) ? <MoneyByCurrency totals={shown.pay} className="items-end" /> : "—"}</span>
                       {/* wraps, so "Mark as paid" stays on the screen of a laptop */}
                       {owes(shown) ? <p className="num ml-auto max-w-36 text-xs whitespace-normal text-muted-foreground">{sumText(shown)}</p> : null}
-                      {left > 0 ? <p className="num ml-auto max-w-36 text-xs whitespace-normal text-muted-foreground">{left} of a box left over</p> : null}
                       {p.paid ? (
                         <Pill tone="green" className="mt-1">
                           Paid {formatDate(p.paid.at)}
@@ -213,7 +209,7 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
                       ) : null}
                       {changedSince(p) ? (
                         <p className="ml-auto max-w-44 text-xs whitespace-normal text-amber-700">
-                          The orders changed since you paid{boxesOf(p) !== boxesOf(shown) ? `: now ${formatBoxes(boxesOf(p))}` : ""}.
+                          The orders changed since you paid{p.boxes !== shown.boxes ? `: now ${formatBoxes(p.boxes)}` : ""}.
                         </p>
                       ) : null}
                     </TableCell>
@@ -260,7 +256,7 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
       ) : null}
       <p className="mt-4 text-xs text-muted-foreground">
         Every order counts in the month it was confirmed, also when the customer hasn&apos;t paid yet. Cancelled orders, drafts and free samples don&apos;t.
-        One box is 24 bottles: smaller boxes and single bottles add up over the month, and only full boxes are paid. Orders of a shared customer are split evenly.
+        One box is 24 bottles, and every bottle counts: 12 bottles are half a box and pay half the rate. Orders of a shared customer are split evenly.
       </p>
 
       {chosen ? <Orders name={chosen.name} month={month} orders={orders} voided={sheet.voided.filter((v) => v.personId === chosen.id)} closeHref={href(month)} /> : null}

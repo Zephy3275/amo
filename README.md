@@ -259,12 +259,12 @@ the matching Vercel project as `PHOTOS_ENDPOINT`, `PHOTOS_KEY_ID` and `PHOTOS_SE
     Drafts get their number when saved; cancelled orders keep theirs. The counter runs on across years
     (ORD-2027-00118 can follow ORD-2026-00117), as the old sequence did; `order_code_seq` is unused since then.
 
-15. **Sales pay** (PLAN2 Phases 8c and 8d, owner only). Pay = full boxes × dollars per box + a percentage of the sales;
+15. **Sales pay** (PLAN2 Phases 8c and 8d, owner only). Pay = boxes × dollars per box + a percentage of the sales;
     `sales_pay()` works a month out from the orders each time, nothing is stored until it is marked as paid
     (`pay_statements`, voided with a reason, never changed). What counts: orders confirmed in that Cambodian month, paid by
-    the customer or not; no cancelled orders, drafts or free samples. **One sale is one full box of 24 bottles:** smaller
-    boxes and single bottles add up over the month, own and shared together, and what is left over at the end is not
-    paid or carried on. A rate may have a step ("for the first 100 boxes $3, then $2"): only the boxes above the limit
+    the customer or not; no cancelled orders, drafts or free samples. **One box is 24 bottles, and
+    every bottle counts:** smaller boxes and single bottles add up over the month, own and shared together, and a part of
+    a box pays that part of the rate, so nothing is left over at the end. A rate may have a step ("for the first 100 boxes $3, then $2"): only the boxes above the limit
     get the other rate, unlike the price list, where a step counts for every box. A product without a box of 24 counts
     only when the owner says how many pieces make one box (`products.pay_box_pieces`, 0 = never), and the page lists what
     was left out. Everyone on a shared order gets an equal part; an owner's or manager's part is paid to nobody. Rates

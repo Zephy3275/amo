@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { markPayPaid, savePayRate, voidPayStatement } from "@/lib/actions/pay";
-import { formatBoxes, formatMoney, formatMonth, formatNumber } from "@/lib/format";
+import { formatBoxCount, formatBoxes, formatMoney, formatMonth } from "@/lib/format";
 import { boxSteps, type PayNumbers, rateParts } from "@/lib/pay";
 import { cn } from "@/lib/utils";
 import { FormDialog } from "./form-dialog";
@@ -113,7 +113,8 @@ function Line({ label, value, strong }: { label: string; value: React.ReactNode;
 
 /** What the owner is about to pay, once more, and "Mark as paid". The month then keeps these numbers. */
 export function MarkPaidDialog({ person, month, running }: { person: PayNumbers & { id: string; name: string }; month: string; /** The month isn't over yet. */ running: boolean }) {
-  const { ownBoxes: own, sharedBoxes: shared } = person;
+  const { ownBoxes: own, sharedBoxes: shared, boxes } = person;
+  const steps = boxSteps(person);
   const percentages = rateParts({ ...person, usdPerBox: 0, firstBoxes: null, usdAfter: null }).filter((part) => part.includes("%"));
   return (
     <FormDialog
@@ -132,12 +133,12 @@ export function MarkPaidDialog({ person, month, running }: { person: PayNumbers 
           <input type="hidden" name="pay_usd" value={person.pay.USD} />
           <input type="hidden" name="pay_khr" value={person.pay.KHR} />
           <div className="grid gap-2 rounded-xl bg-muted/60 px-4 py-3 text-sm" data-qa="pay-summary">
-            <Line label="Boxes sold" value={own && shared ? `${formatBoxes(own)} own + ${formatBoxes(shared)} shared = ${formatBoxes(own + shared)}` : formatBoxes(own + shared)} />
-            {boxSteps(person).map((step, i) => (
+            <Line label="Boxes sold" value={own && shared ? `${formatBoxes(own)} own + ${formatBoxes(shared)} shared = ${formatBoxes(boxes)}` : formatBoxes(boxes)} />
+            {steps.map((step, i) => (
               <Line
-                key={step.usd}
-                label={i === 0 ? "Full boxes" : "After that"}
-                value={`${formatNumber(step.boxes)} × ${formatMoney(step.usd, "USD")} = ${formatMoney(step.boxes * step.usd, "USD")}`}
+                key={i}
+                label={i > 0 ? "After that" : steps.length > 1 ? "First boxes" : "For the boxes"}
+                value={`${formatBoxCount(step.boxes)} × ${formatMoney(step.usd, "USD")} = ${formatMoney(step.amount, "USD")}`}
               />
             ))}
             {percentages.map((part, i) => (
