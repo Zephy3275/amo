@@ -150,6 +150,12 @@ export async function customersByPhone(db: DB, typed: string): Promise<Set<strin
   return new Set(data.filter((c) => phoneMatches(typed, c.phone, c.phone2)).map((c) => c.id));
 }
 
+/** The second phone number of every customer who has one, for lists of orders: order_balances brings only the first. */
+export async function fetchSecondPhones(db: DB): Promise<Map<string, string>> {
+  const rows = await fetchAll((from, to) => db.from("customers").select("id, phone2").not("phone2", "is", null).order("id").range(from, to));
+  return new Map(rows.flatMap((c) => (c.phone2 ? [[c.id, c.phone2] as const] : [])));
+}
+
 export function param(value: string | string[] | undefined): string {
   return typeof value === "string" ? value : "";
 }
