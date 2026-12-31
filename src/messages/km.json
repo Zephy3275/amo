@@ -278,7 +278,6 @@
     "changePhoto": "Change photo",
     "removePhoto": "Remove photo",
     "removePhotoSure": "Remove this photo?",
-    "photoSaving": "Saving…",
     "photoUnreadable": "This picture can't be opened. Take a new photo, or choose a JPG or PNG.",
     "photoFailed": "The photo could not be saved. Check your connection and try again."
   },

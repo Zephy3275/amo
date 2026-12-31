@@ -26,6 +26,7 @@ export function CustomerPhoto({ customerId, photo, className }: { customerId: st
 
 function Photo({ customerId, photo, className }: { customerId: string; photo: string | null; className?: string }) {
   const t = useTranslations("customers");
+  const tc = useTranslations("common");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -85,7 +86,7 @@ function Photo({ customerId, photo, className }: { customerId: string; photo: st
         )}
       >
         {busy ? <LoaderCircleIcon className="size-5 animate-spin" /> : <CameraIcon className="size-5" />}
-        {busy ? t("photoSaving") : t("addPhoto")}
+        {busy ? tc("saving") : t("addPhoto")}
         {input}
       </label>
     );
@@ -124,7 +125,7 @@ function Photo({ customerId, photo, className }: { customerId: string; photo: st
             <Trash2Icon /> {t("removePhoto")}
           </Button>
           <label className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer focus-within:ring-[3px] focus-within:ring-ring/50", busy && "opacity-50")}>
-            {busy ? <LoaderCircleIcon className="animate-spin" /> : <CameraIcon />} {busy ? t("photoSaving") : t("changePhoto")}
+            {busy ? <LoaderCircleIcon className="animate-spin" /> : <CameraIcon />} {busy ? tc("saving") : t("changePhoto")}
             {input}
           </label>
         </DialogFooter>

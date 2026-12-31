@@ -615,7 +615,7 @@ export function OrderForm({
                         />
                       </Field>
                     ) : null}
-                    <div className="grid gap-1.5">
+                    <div className="grid content-start gap-1.5">
                       <span className="text-[13px] font-medium">{t("lineTotal")}</span>
                       <div className="num flex h-10 items-center text-sm font-semibold">{formatMoney(lineTotal(i), currency)}</div>
                       {qty > 0 && !sample ? (
