@@ -1,5 +1,6 @@
 import { DownloadIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
+import { CustomerName } from "@/components/customer-name";
 import { FilterSelect, SearchInput } from "@/components/list-controls";
 import { PageHeader } from "@/components/page-header";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges";
@@ -7,7 +8,7 @@ import { EmptyState, FilterBar, TableCard, TD, TH } from "@/components/table-car
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
-import { customersByPhone, param, searchTerm, toOrderBalance } from "@/lib/data";
+import { customersByPhone, fetchSecondPhones, param, searchTerm, toOrderBalance } from "@/lib/data";
 import { FEATURES } from "@/lib/features";
 import { type DB, createClient } from "@/lib/db/server";
 import { formatDate, formatMoney, formatNumber, formatSold } from "@/lib/format";
@@ -50,7 +51,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
     );
   }
 
-  const [ordersRes, facilitiesRes] = await Promise.all([query, db.from("facilities").select("code, name").order("code")]);
+  const [ordersRes, facilitiesRes, secondPhone] = await Promise.all([query, db.from("facilities").select("code, name").order("code"), fetchSecondPhones(db)]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);
   const items = await orderItemsSummary(db, orders.map((o) => o.id));
@@ -111,7 +112,9 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                     </Link>
                     <p className="text-xs text-muted-foreground">{formatDate(o.createdAt)}</p>
                   </TableCell>
-                  <TableCell className={cn(TD, "font-medium")}>{o.customerName}</TableCell>
+                  <TableCell className={TD}>
+                    <CustomerName name={o.customerName} phone={o.customerPhone} phone2={secondPhone.get(o.customerId)} />
+                  </TableCell>
                   {FEATURES.stock ? <TableCell className={cn(TD, "text-muted-foreground")}>{o.facilityCode}</TableCell> : null}
                   <TableCell className={cn(TD, "max-w-72 text-[13px]")}>
                     {(items.get(o.id) ?? []).slice(0, 2).map((line, i) => (
