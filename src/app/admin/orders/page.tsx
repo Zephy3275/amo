@@ -11,6 +11,7 @@ import { customersByPhone, param, searchTerm, toOrderBalance } from "@/lib/data"
 import { FEATURES } from "@/lib/features";
 import { type DB, createClient } from "@/lib/db/server";
 import { formatDate, formatMoney, formatNumber, formatSold } from "@/lib/format";
+import { isNameless } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Orders" };
@@ -53,7 +54,10 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   const [ordersRes, facilitiesRes] = await Promise.all([query, db.from("facilities").select("code, name").order("code")]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);
-  const items = await orderItemsSummary(db, orders.map((o) => o.id));
+  const [items, secondPhone] = await Promise.all([orderItemsSummary(db, orders.map((o) => o.id)), secondPhones(db, orders.map((o) => o.customerId))]);
+  /** The customer's numbers under the name. Without a name the first number stands in for it, so it isn't shown twice. */
+  const phonesOf = (o: (typeof orders)[number]) =>
+    [isNameless({ name: o.customerName, phone: o.customerPhone }) ? null : o.customerPhone, secondPhone.get(o.customerId)].filter((p): p is string => Boolean(p));
   const sold = orders.filter((o) => o.status !== "cancelled" && o.status !== "draft");
   const litres = sold.reduce((s, o) => s + o.litres, 0);
   const units = sold.reduce((s, o) => s + o.units, 0);
@@ -111,7 +115,14 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
                     </Link>
                     <p className="text-xs text-muted-foreground">{formatDate(o.createdAt)}</p>
                   </TableCell>
-                  <TableCell className={cn(TD, "font-medium")}>{o.customerName}</TableCell>
+                  <TableCell className={TD}>
+                    <p className="font-medium">{o.customerName}</p>
+                    {phonesOf(o).map((phone) => (
+                      <p key={phone} className="font-mono text-xs text-muted-foreground">
+                        {phone}
+                      </p>
+                    ))}
+                  </TableCell>
                   {FEATURES.stock ? <TableCell className={cn(TD, "text-muted-foreground")}>{o.facilityCode}</TableCell> : null}
                   <TableCell className={cn(TD, "max-w-72 text-[13px]")}>
                     {(items.get(o.id) ?? []).slice(0, 2).map((line, i) => (
@@ -143,12 +154,21 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   );
 }
 
+/** Ids in groups of 100: more don't fit into the address of one request. */
+const groupsOf100 = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
+
+/** The second phone number of the customers who have one (order_balances brings only the first). */
+async function secondPhones(db: DB, customerIds: string[]): Promise<Map<string, string>> {
+  const results = await Promise.all(
+    groupsOf100([...new Set(customerIds)]).map((ids) => db.from("customers").select("id, phone2").in("id", ids).not("phone2", "is", null)),
+  );
+  return new Map(results.flatMap((r) => r.data ?? []).flatMap((c) => (c.phone2 ? [[c.id, c.phone2] as const] : [])));
+}
+
 /** What each order contained, one short line per order line ("3 × AMO 10W-40 1L (box of 24)"); samples last. */
 async function orderItemsSummary(db: DB, orderIds: string[]): Promise<Map<string, string[]>> {
-  const chunks: string[][] = [];
-  for (let i = 0; i < orderIds.length; i += 100) chunks.push(orderIds.slice(i, i + 100));
   const results = await Promise.all(
-    chunks.map((ids) => db.from("order_items").select("order_id, qty, pack_size, is_sample, product:products(name_en, unit)").in("order_id", ids)),
+    groupsOf100(orderIds).map((ids) => db.from("order_items").select("order_id, qty, pack_size, is_sample, product:products(name_en, unit)").in("order_id", ids)),
   );
   const byOrder = new Map<string, { text: string; sample: boolean }[]>();
   for (const r of results)
