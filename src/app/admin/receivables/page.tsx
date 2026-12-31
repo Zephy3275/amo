@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CustomerName } from "@/components/customer-name";
 import { PaymentDialog } from "@/components/forms/payment-form";
 import { MoneyByCurrency, moneyLines, sumByCurrency } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
@@ -7,10 +8,9 @@ import { PaymentStatusBadge } from "@/components/status-badges";
 import { EmptyState, TableCard, TD, TH } from "@/components/table-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
-import { OPEN_STATUSES, type OrderBalance, toOrderBalance } from "@/lib/data";
+import { fetchSecondPhones, OPEN_STATUSES, type OrderBalance, toOrderBalance } from "@/lib/data";
 import { formatDate, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
-import { isNameless } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Receivables" };
@@ -20,11 +20,10 @@ export const metadata = { title: "Receivables" };
 export default async function ReceivablesPage() {
   await requireRole("owner", "manager");
   const db = await createClient();
-  const { data, error } = await db
-    .from("order_balances")
-    .select("*")
-    .in("payment_status", [...OPEN_STATUSES])
-    .order("due_date", { ascending: true });
+  const [{ data, error }, secondPhone] = await Promise.all([
+    db.from("order_balances").select("*").in("payment_status", [...OPEN_STATUSES]).order("due_date", { ascending: true }),
+    fetchSecondPhones(db),
+  ]);
   if (error) throw new Error(error.message);
   const open = (data ?? []).map(toOrderBalance);
 
@@ -85,8 +84,7 @@ export default async function ReceivablesPage() {
               {customers.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className={TD}>
-                    <p className="font-medium">{c.name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{isNameless(c) ? "" : c.phone}</p>
+                    <CustomerName name={c.name} phone={c.phone} phone2={secondPhone.get(c.id)} />
                   </TableCell>
                   <TableCell className={cn(TD, "num text-right")}>{c.orders.length}</TableCell>
                   <TableCell className={cn(TD, "text-right font-semibold")}>
@@ -126,7 +124,9 @@ export default async function ReceivablesPage() {
                       {o.code}
                     </Link>
                   </TableCell>
-                  <TableCell className={TD}>{o.customerName}</TableCell>
+                  <TableCell className={TD}>
+                    <CustomerName name={o.customerName} phone={o.customerPhone} phone2={secondPhone.get(o.customerId)} />
+                  </TableCell>
                   <TableCell className={cn(TD, "num text-right")}>{formatMoney(o.total, o.currency)}</TableCell>
                   <TableCell className={cn(TD, "num text-right font-semibold")}>{formatMoney(o.balance, o.currency)}</TableCell>
                   <TableCell className={cn(TD, "text-center")}>{formatDate(o.dueDate)}</TableCell>
