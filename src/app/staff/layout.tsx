@@ -18,6 +18,7 @@ export default async function StaffLayout({ children }: LayoutProps<"/staff">) {
     ...(sales
       ? [
           { href: "/staff/orders/new", label: t("nav.newOrder") },
+          { href: "/staff/customers", label: t("menu.customers") },
           { href: "/staff/payments/new", label: t("nav.recordPayment") },
         ]
       : FEATURES.stock

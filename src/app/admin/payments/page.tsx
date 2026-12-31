@@ -12,9 +12,10 @@ import { EmptyState, TableCard, TD, TH } from "@/components/table-card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
-import { OPEN_STATUSES, param, toOrderBalance } from "@/lib/data";
+import { customersByPhone, OPEN_STATUSES, param, toOrderBalance } from "@/lib/data";
 import { formatDate, formatDayLabel, formatMoney, khDate, khDateOf, khDayStartISO } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
+import { isNameless } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Payments" };
@@ -26,9 +27,10 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
   const q = param(sp.q).toLowerCase();
 
   const db = await createClient();
-  const [ordersRes, paymentsRes] = await Promise.all([
+  const [ordersRes, paymentsRes, callers] = await Promise.all([
     db.from("order_balances").select("*").in("status", ["confirmed", "delivered"]).order("created_at", { ascending: false }),
     db.from("payments").select("order_id, amount, currency, paid_at").is("voided_at", null),
+    customersByPhone(db, q),
   ]);
   if (ordersRes.error) throw new Error(ordersRes.error.message);
   const orders = (ordersRes.data ?? []).map(toOrderBalance);
@@ -64,7 +66,7 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
     { value: "overdue", label: "Overdue", count: count("overdue"), tone: "red" as const },
   ];
   const shown = orders.filter(
-    (o) => (!status || o.paymentStatus === status) && (!q || [o.code, o.customerName ?? ""].some((s) => s.toLowerCase().includes(q))),
+    (o) => (!status || o.paymentStatus === status) && (!q || [o.code, o.customerName ?? ""].some((s) => s.toLowerCase().includes(q)) || callers?.has(o.customerId)),
   );
   const hrefFor = (value: string) => {
     const p = new URLSearchParams();
@@ -108,7 +110,7 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
       </section>
 
       <FilterChips chips={chips} active={status} hrefFor={hrefFor} />
-      <SearchInput placeholder="Search by customer or order ID…" className="mb-5 max-w-xl" />
+      <SearchInput placeholder="Search by customer, phone or order ID…" className="mb-5 max-w-xl" />
 
       <TableCard>
         {shown.length === 0 ? (
@@ -142,7 +144,7 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
                     </TableCell>
                     <TableCell className={TD}>
                       <p className="font-medium">{o.customerName}</p>
-                      <p className="font-mono text-xs text-muted-foreground">{o.customerPhone ?? ""}</p>
+                      <p className="font-mono text-xs text-muted-foreground">{isNameless({ name: o.customerName, phone: o.customerPhone }) ? "" : o.customerPhone}</p>
                     </TableCell>
                     <TableCell className={cn(TD, "num text-right font-mono")}>{formatMoney(o.total, o.currency)}</TableCell>
                     <TableCell className={cn(TD, "text-right")}>

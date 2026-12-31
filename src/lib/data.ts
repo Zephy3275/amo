@@ -1,6 +1,7 @@
 import type { DB } from "@/lib/db/server";
 import type { Database, Enums } from "@/lib/database.types";
 import type { Currency } from "@/lib/format";
+import { phoneKey, phoneMatches } from "@/lib/phone";
 
 // Read helpers shared by admin and staff screens. They always go through
 // the signed-in user's client, so RLS decides what comes back.
@@ -117,9 +118,36 @@ export function toOrderBalance(r: OrderBalanceRow): OrderBalance {
 
 export const OPEN_STATUSES = ["unpaid", "partial", "overdue"] as const;
 
+const PAGE = 1000; // the Data API returns at most 1000 rows per request
+
+/** Every row of a query, page by page. The query needs a fixed order. Throws when a page can't be read. */
+export async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
 /** Make user text safe inside a PostgREST or() filter. */
 export function searchTerm(q: unknown): string {
   return typeof q === "string" ? q.replace(/[,()*%\\:"']/g, " ").trim().slice(0, 60) : "";
+}
+
+/**
+ * The customers a typed phone number finds, for the searches on orders and
+ * payments: null when the text isn't a phone number. The database looks for the
+ * digits in this order, however they are written; phoneMatches() then decides.
+ */
+export async function customersByPhone(db: DB, typed: string): Promise<Set<string> | null> {
+  const digits = phoneKey(typed) || typed.replace(/\D/g, "");
+  if (digits.length < 2 || !phoneMatches(typed, typed)) return null;
+  const like = `*${[...digits].join("*")}*`;
+  const { data, error } = await db.from("customers").select("id, phone, phone2").or(`phone.ilike.${like},phone2.ilike.${like}`).limit(1000);
+  if (error) throw new Error(`customers: ${error.message}`);
+  return new Set(data.filter((c) => phoneMatches(typed, c.phone, c.phone2)).map((c) => c.id));
 }
 
 export function param(value: string | string[] | undefined): string {

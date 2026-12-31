@@ -3,6 +3,8 @@ export type CsvColumn<T> = { header: string; value: (row: T) => unknown };
 function escape(value: unknown): string {
   if (value === null || value === undefined) return "";
   const s = String(value);
+  // Excel would read 012345678 as a number and drop the 0; as ="012345678" it stays as it is.
+  if (/^0\d+$/.test(s)) return `"=""${s}"""`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

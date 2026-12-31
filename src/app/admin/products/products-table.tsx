@@ -7,6 +7,7 @@ import { Pill } from "@/components/status-badges";
 import { EmptyState, TD, TH } from "@/components/table-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDate, formatLitres, formatMoney, formatPercent, formatQty } from "@/lib/format";
+import { biggestBox } from "@/lib/products";
 import { cn } from "@/lib/utils";
 
 export type ProductTableRow = {
@@ -22,6 +23,22 @@ function stockTone(stock: number, lowAt: number): { dot: string; label?: string 
   if (stock <= 0) return { dot: "bg-red-500", label: "Out of stock" };
   if (stock <= lowAt) return { dot: "bg-amber-500", label: "Low" };
   return { dot: "bg-emerald-500" };
+}
+
+/** "boxes of 6 ($25.00), 12 ($50.00), 24 ($100.00, 21+ $96.00, 51+ $94.00)" */
+function boxesText(p: ProductRow): string {
+  const sizes = p.boxes.map((b) => {
+    const prices = [...(b.price != null ? [formatMoney(b.price, p.currency)] : []), ...b.tiers.map((t) => `${t.from}+ ${formatMoney(t.price, p.currency)}`)];
+    return prices.length ? `${b.bottles} (${prices.join(", ")})` : String(b.bottles);
+  });
+  return `boxes of ${sizes.join(", ")}`;
+}
+
+/** What one piece sells for: its price, or its share of the biggest box when it is sold in boxes only. */
+function piecePrice(p: ProductRow): number {
+  if (!p.boxesOnly) return p.price;
+  const box = biggestBox(p.boxes);
+  return box?.price ? box.price / box.bottles : 0;
 }
 
 export function ProductsTable({
@@ -63,7 +80,8 @@ export function ProductsTable({
         {rows.map((r) => {
           const p = r.product;
           const tone = stockTone(r.stock, p.lowStockAt);
-          const margin = r.cost != null && r.costCurrency === p.currency && p.price > 0 ? (p.price - r.cost) / p.price : null;
+          const price = piecePrice(p);
+          const margin = r.cost != null && r.costCurrency === p.currency && price > 0 ? (price - r.cost) / price : null;
           const expanded = showStock && !!open[p.id];
           return (
             <Fragment key={p.id}>
@@ -95,12 +113,10 @@ export function ProductsTable({
                         {p.nameKm ?? p.sku}
                       </p>
                       {p.packLitres || p.boxes.length || p.priceVaries ? (
-                        <p className="truncate text-xs text-muted-foreground">
+                        <p className="text-xs whitespace-normal text-muted-foreground">
                           {[
                             p.packLitres ? `${formatLitres(p.packLitres)} each` : null,
-                            p.boxes.length
-                              ? `boxes of ${p.boxes.map((b) => (b.price != null ? `${b.bottles} (${formatMoney(b.price, p.currency)})` : b.bottles)).join(", ")}`
-                              : null,
+                            p.boxes.length ? boxesText(p) : null,
                             p.priceVaries ? "price changes often" : null,
                           ]
                             .filter(Boolean)
@@ -116,8 +132,14 @@ export function ProductsTable({
                   </Pill>
                 </TableCell>
                 <TableCell className={cn(TD, "num text-right")}>
-                  {formatMoney(p.price, p.currency)}
-                  <span className="text-muted-foreground">/{p.unit === "L" ? "L" : "unit"}</span>
+                  {p.boxesOnly ? (
+                    <span className="text-muted-foreground">boxes only</span>
+                  ) : (
+                    <>
+                      {formatMoney(p.price, p.currency)}
+                      <span className="text-muted-foreground">/{p.unit === "L" ? "L" : "unit"}</span>
+                    </>
+                  )}
                 </TableCell>
                 {showStock ? (
                 <TableCell className={cn(TD, "text-right")}>

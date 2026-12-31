@@ -1,6 +1,7 @@
-import { ArrowLeftIcon, PrinterIcon } from "lucide-react";
+import { ArrowLeftIcon, MapPinIcon, PhoneIcon, PrinterIcon } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { CustomerPhoto } from "@/components/forms/customer-photo";
 import { OrderActions } from "@/components/forms/order-actions";
 import { PaymentDialog, VoidPaymentButton } from "@/components/forms/payment-form";
 import { MovementTypeBadge, OrderStatusBadge, PaymentStatusBadge } from "@/components/status-badges";
@@ -9,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FEATURES } from "@/lib/features";
 import { formatDate, formatDateTime, formatLineQty, formatMoney, formatQty, formatRate, formatUnitPrice } from "@/lib/format";
+import { mapHref } from "@/lib/maps";
 import { conversionRate, type OrderBundle } from "@/lib/orders";
+import { telHref } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 /** Order page shared by /admin/orders/[id] and /staff/orders/[id]. */
@@ -33,7 +36,10 @@ export async function OrderDetail({
   const tc = await getTranslations("common");
   const ts = await getTranslations("status");
   const tp = await getTranslations("payment");
-  const { order, items, payments, movements, createdByName } = bundle;
+  const tcu = await getTranslations("customers");
+  const { order, items, payments, movements, createdByName, customer } = bundle;
+  const phones = [order.customerPhone, customer.phone2].filter((p): p is string => telHref(p) !== null);
+  const map = mapHref(customer);
   const rate = conversionRate(bundle);
   const payable = (order.status === "confirmed" || order.status === "delivered") && order.balance > 0;
   const statusLabels = {
@@ -62,6 +68,21 @@ export async function OrderDetail({
               .join(" · ")}
             {createdByName ? ` · ${t("createdBy")} ${createdByName}` : ""}
           </p>
+          <CustomerPhoto customerId={order.customerId} photo={customer.photo} className="mt-3" />
+          {phones.length || map ? (
+            <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-sm" data-qa="customer-contact">
+              {phones.map((phone) => (
+                <a key={phone} href={telHref(phone) ?? undefined} className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline">
+                  <PhoneIcon className="size-4 text-muted-foreground" /> {phone}
+                </a>
+              ))}
+              {map ? (
+                <a href={map} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline">
+                  <MapPinIcon className="size-4 text-muted-foreground" /> {customer.address ?? tcu("map")}
+                </a>
+              ) : null}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <OrderActions orderId={order.id} code={order.code} status={order.status} canCancelConfirmed={canCancelConfirmed} />

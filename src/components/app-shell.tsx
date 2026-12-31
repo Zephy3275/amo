@@ -58,7 +58,7 @@ export function AppShell({
             </SheetContent>
           </Sheet>
           <Brand label={label} />
-          <div className="w-9">{topRight}</div>
+          <div className="flex min-w-9 justify-end">{topRight}</div>
         </header>
         {topRight ? <div className="hidden justify-end px-10 pt-6 print:hidden lg:flex">{topRight}</div> : null}
         <main className="w-full flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-9">{children}</main>

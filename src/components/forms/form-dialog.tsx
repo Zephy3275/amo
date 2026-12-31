@@ -33,6 +33,8 @@ export function FormDialog<T = undefined>({
   cancelLabel = "Cancel",
   pendingLabel = "Saving…",
   className,
+  open: openNow,
+  onOpenChange,
   children,
 }: {
   title: string;
@@ -50,9 +52,14 @@ export function FormDialog<T = undefined>({
   cancelLabel?: string;
   pendingLabel?: string;
   className?: string;
+  /** Give both when something else than the button opens it too. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: (fieldError: (name: string) => string | undefined) => React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openNow ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const { pending, onSubmit, fieldError } = useServerAction(action, {
     onSuccess: (result) => {
       setOpen(false);
@@ -89,10 +96,30 @@ export function FormDialog<T = undefined>({
   );
 }
 
-export function CheckboxField({ name, label, defaultChecked, hint }: { name: string; label: string; defaultChecked?: boolean; hint?: string }) {
+/** A tick with a label. Give `checked` and `onChange` when the form reacts to it, else `defaultChecked`. */
+export function CheckboxField({
+  name,
+  label,
+  hint,
+  defaultChecked,
+  checked,
+  onChange,
+}: {
+  name: string;
+  label: string;
+  hint?: string;
+  defaultChecked?: boolean;
+  checked?: boolean;
+  onChange?: (checked: boolean) => void;
+}) {
   return (
     <label className="flex items-start gap-2.5 text-sm">
-      <input type="checkbox" name={name} defaultChecked={defaultChecked} className="mt-0.5 size-4 accent-neutral-900" />
+      <input
+        type="checkbox"
+        name={name}
+        {...(onChange ? { checked, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.checked) } : { defaultChecked })}
+        className="mt-0.5 size-4 accent-neutral-900"
+      />
       <span>
         <span className="font-medium">{label}</span>
         {hint ? <span className="block text-xs text-muted-foreground">{hint}</span> : null}

@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import type { z } from "zod";
@@ -14,30 +14,42 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { createOrder } from "@/lib/actions/sales";
-import { type Currency, formatLitres, formatMoney, formatQty, formatRate, formatUnitPrice, priceIn } from "@/lib/format";
-import { availableAt, isFuel, productName } from "@/lib/products";
+import { createOrder, ownPrices } from "@/lib/actions/sales";
+import { type Currency, formatDate, formatLitres, formatMoney, formatQty, formatRate, formatUnitPrice, priceIn } from "@/lib/format";
+import { availableAt, biggestBox, boxPriceFor, isFuel, productName } from "@/lib/products";
 import { cn } from "@/lib/utils";
-import { type OrderFormValues, orderFormSchema } from "@/lib/validation/sales";
-import { CustomerDialog } from "./catalog-dialogs";
+import { type OrderFormValues, type OrderInput, orderFormSchema } from "@/lib/validation/sales";
+import { CustomerCard } from "./customer-card";
+import { CustomerDialog, type NewCustomer } from "./customer-dialog";
 import { CustomerPicker } from "./customer-picker";
-import type { CustomerOption, FacilityOption, ProductOption, StockOption, TankOption } from "./types";
+import type { CustomerRow, FacilityOption, Me, OwnPrice, ProductOption, Salesperson, StockOption, TankOption } from "./types";
 
 type Output = z.output<typeof orderFormSchema>;
 type Sellable = ProductOption & { orderPrice: number };
+type Line = OrderFormValues["lines"][number];
 
 const toNumber = (v: string | undefined) => {
   const n = Number(String(v ?? "").replace(/,/g, ""));
   return Number.isFinite(n) ? n : 0;
 };
+/** 1 = single pieces, 24 = boxes of 24. */
+const packOf = (l: Line | undefined) => Math.max(1, Number.parseInt(l?.pack_size || "1", 10) || 1);
+const cents = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * New order: pick or add the customer, tap products from the catalogue, say
  * how they are sold (single pieces or a box size), type how many. Prices
- * come from the catalogue (the database copies them); only an owner or
- * manager types a price, and only for a "price changes often" product. Any
- * line can be a free sample (price 0). Tapping a product again adds another
- * line of it (e.g. boxes plus a free bottle).
+ * come from the catalogue (the database copies them). An owner or manager
+ * types the price of a "price changes often" product; the owner may type her
+ * own price for anything (Phase 8d), and what she typed for this customer last
+ * time is filled in. Any line can be a free sample (price 0). Tapping a product
+ * again adds another line of it (e.g. boxes plus a free bottle).
+ *
+ * Choosing a customer fills in their phone and place (CustomerCard).
+ *
+ * A box can get cheaper from a number of boxes (Phase 8b): equal boxes on
+ * several lines count together and are saved as one line. A product sold in
+ * boxes only starts on its biggest box and has single pieces only as samples.
  *
  * With stock hidden (FEATURES.stock off, Phase 7b) the screen asks for no
  * facility and shows no stock: the database fills in the facility. With
@@ -57,10 +69,11 @@ export function OrderForm({
   showStock,
   showTanks: tanksShown,
   canDiscount,
-  salespeople,
-  userId,
+  ownPrice = false,
+  people,
+  me,
 }: {
-  customers: CustomerOption[];
+  customers: CustomerRow[];
   /** Used only with showStock. */
   facilities: FacilityOption[];
   products: ProductOption[];
@@ -76,12 +89,14 @@ export function OrderForm({
   /** Facility choice and stock figures (FEATURES.stock). */
   showStock: boolean;
   showTanks: boolean;
-  /** Owner and manager only: discounts and typed prices (the database refuses both from anyone else). */
+  /** Owner and manager only: discounts and the price of "price changes often" products (the database refuses both from anyone else). */
   canDiscount: boolean;
-  /** Owner and manager: who can look after a new customer. */
-  salespeople?: { id: string; name: string }[];
+  /** The owner only: her own price on any product. */
+  ownPrice?: boolean;
+  /** Who can look after a new customer. */
+  people: Salesperson[];
   /** The signed-in user: their customers are listed first. */
-  userId?: string | null;
+  me: Me;
 }) {
   // Tank choices only ever appear together with the stock (FEATURES.stock and FEATURES.tanks).
   const showTanks = showStock && tanksShown;
@@ -91,13 +106,18 @@ export function OrderForm({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState("");
+  /** The "+ New customer" form, with what was typed into the customer search. */
+  const [adding, setAdding] = useState<NewCustomer | null>(null);
+  /** The owner's own prices from her earlier orders for the chosen customer. */
+  const [remembered, setRemembered] = useState<OwnPrice[]>([]);
+  const askedFor = useRef("");
 
   const form = useForm<OrderFormValues, unknown, Output>({
     resolver: zodResolver(orderFormSchema),
     defaultValues: {
       customer_id: "",
       facility_id: fixedFacilityId ?? (facilities.length === 1 ? facilities[0].id : ""),
-      currency: "KHR",
+      currency: "USD", // her price list is in dollars (Zeph, 28 Dec 2026)
       discount: "",
       notes: "",
       lines: [],
@@ -131,18 +151,54 @@ export function OrderForm({
     !facilityId ||
     tanks.some((tk) => tk.active && tk.facilityId === facilityId && tk.productId === p.id);
 
-  /** Price of one pack in the order's currency, the way the database works it out. */
-  function packPrice(p: Sellable, packSize: number, typed: number | undefined, sample: boolean): number {
-    if (sample) return 0;
-    if (typed && p.priceVaries && canDiscount) return typed;
-    if (packSize > 1) {
-      const box = p.boxes.find((b) => b.bottles === packSize);
-      const boxPrice = box?.price != null ? priceIn(box.price, p.currency, currency, khrPerUsd) : null;
-      if (boxPrice !== null) return boxPrice;
-      return p.orderPrice * packSize;
-    }
-    return p.orderPrice;
+  const inOrderCurrency = (p: ProductOption, price: number) => priceIn(price, p.currency, currency, khrPerUsd) ?? 0;
+  const customer = customers.find((c) => c.id === customerId);
+
+  /** Who types a price: the owner on any product, a manager on one whose price changes often. */
+  const mayPrice = (p: ProductOption | undefined) => Boolean(p && (ownPrice || (canDiscount && p.priceVaries)));
+  /** What the owner typed for this customer last time, for one product and box size, in the order's currency. */
+  function lastPrice(prices: OwnPrice[], productId: string, packSize: number, to: Currency): { price: number; at: string } | null {
+    const last = prices.find((r) => r.productId === productId && r.packSize === packSize);
+    const price = last ? priceIn(last.price, last.currency, to, khrPerUsd) : null;
+    return last && price ? { price: cents(price), at: last.at } : null;
   }
+  /** Fills in her last price, or empties the box (the list price). Never for a price that changes often: that one is typed each time. */
+  function fillPrice(i: number, prices: OwnPrice[], productId: string, packSize: number, to: Currency) {
+    const last = byId.get(productId)?.priceVaries ? null : lastPrice(prices, productId, packSize, to);
+    form.setValue(`lines.${i}.price`, last ? String(last.price) : "");
+    form.setValue(`lines.${i}.remembered`, last !== null);
+  }
+
+  /** Another customer has other prices: what was filled in is replaced, what she typed herself on this order stays. */
+  function chooseCustomer(id: string) {
+    form.setValue("customer_id", id, { shouldValidate: true });
+    if (!ownPrice || askedFor.current === id) return;
+    askedFor.current = id;
+    const apply = (prices: OwnPrice[]) => {
+      setRemembered(prices);
+      (form.getValues("lines") ?? []).forEach((l, i) => {
+        if (l.remembered || !l.price) fillPrice(i, prices, l.product_id, packOf(l), form.getValues("currency") as Currency);
+      });
+    };
+    apply([]);
+    ownPrices(id)
+      .then((prices) => {
+        if (askedFor.current === id) apply(prices);
+      })
+      .catch(() => {}); // without them she types the price, as on a first order
+  }
+
+  /** List price of one pack in the order's currency when `boxes` boxes are bought at once, the way the database works it out. */
+  function listPriceOf(p: Sellable, packSize: number, boxes: number): number {
+    const box = packSize > 1 ? p.boxes.find((b) => b.bottles === packSize) : undefined;
+    const price = box ? boxPriceFor(box, boxes) : null;
+    return price === null ? p.orderPrice * packSize : inOrderCurrency(p, price);
+  }
+
+  /** The price typed on a line, if any. */
+  const typedPriceOf = (l: Line) => (!l.is_sample && mayPrice(byId.get(l.product_id)) ? toNumber(l.price) || undefined : undefined);
+  /** Boxes at the list price: their price follows how many there are, so equal ones count together (and are saved as one line). */
+  const countsTogether = (l: Line) => packOf(l) > 1 && !l.is_sample && typedPriceOf(l) === undefined;
 
   const needle = query.trim().toLowerCase();
   const shown = (
@@ -150,19 +206,34 @@ export function OrderForm({
   ).sort((a, b) => Number(!stocked(a)) - Number(!stocked(b)));
   const linesOf = (productId: string) => (lines ?? []).filter((l) => l?.product_id === productId).length;
 
-  const lineTotal = (i: number) => {
+  /** The lines saved as one with line i, itself included. */
+  const sameLines = (i: number): Line[] => {
+    const l = lines?.[i];
+    if (!l) return [];
+    if (!countsTogether(l)) return [l];
+    return lines.filter((x) => x?.product_id === l.product_id && packOf(x) === packOf(l) && countsTogether(x));
+  };
+  const qtyTogether = (i: number) => sameLines(i).reduce((sum, l) => sum + toNumber(l.qty), 0);
+  /** What one pack of line i costs. */
+  const linePrice = (i: number) => {
     const l = lines?.[i];
     const p = byId.get(l?.product_id ?? "");
-    if (!l || !p) return 0;
-    const price = packPrice(p, Math.max(1, Number.parseInt(l.pack_size || "1", 10) || 1), toNumber(l.price) || undefined, Boolean(l.is_sample));
-    return Math.round(toNumber(l.qty) * price * 100) / 100;
+    if (!l || !p || l.is_sample) return 0;
+    return typedPriceOf(l) ?? listPriceOf(p, packOf(l), qtyTogether(i));
   };
-  const subtotal = (lines ?? []).reduce((sum, _, i) => sum + lineTotal(i), 0);
+  const lineTotal = (i: number) => cents(toNumber(lines?.[i]?.qty) * linePrice(i));
+  // Equal boxes are added up first, like the one line they are saved as.
+  const subtotal = (lines ?? []).reduce((sum, l, i) => (sameLines(i)[0] === l ? sum + cents(qtyTogether(i) * linePrice(i)) : sum), 0);
   const total = subtotal - (canDiscount ? toNumber(discount) : 0);
 
-  function pick(productId: string) {
+  /** How a new line of a product starts: single pieces, or its biggest box when it is sold in boxes only. */
+  const firstPack = (p: ProductOption | undefined) => String((p?.boxesOnly && biggestBox(p.boxes)?.bottles) || 1);
+
+  function pick(product: ProductOption) {
+    const pack = firstPack(product);
+    const last = ownPrice && !product.priceVaries ? lastPrice(remembered, product.id, Number(pack), currency) : null;
     append(
-      { product_id: productId, tank_id: "", qty: "", pack_size: "1", is_sample: false, price: "" },
+      { product_id: product.id, tank_id: "", qty: "", pack_size: pack, is_sample: false, price: last ? String(last.price) : "", remembered: last !== null },
       { focusName: `lines.${fields.length}.qty` },
     );
   }
@@ -186,6 +257,26 @@ export function OrderForm({
     });
     if (!ok) return;
 
+    const toSave: OrderInput["lines"] = [];
+    for (const l of values.lines) {
+      const p = byId.get(l.product_id);
+      const line = {
+        product_id: l.product_id,
+        tank_id: showTanks && p?.unit === "L" ? l.tank_id : undefined,
+        qty: l.qty,
+        pack_size: p?.unit === "unit" ? l.pack_size : 1,
+        is_sample: l.is_sample,
+        price: mayPrice(p) && !l.is_sample ? l.price : undefined,
+      };
+      // Equal boxes at the list price become one line: the database allows one per box size, so its lower price sees them all.
+      const same =
+        line.pack_size > 1 && !line.is_sample && line.price === undefined
+          ? toSave.find((s) => s.product_id === line.product_id && s.pack_size === line.pack_size && !s.is_sample && s.price === undefined)
+          : undefined;
+      if (same) same.qty += line.qty;
+      else toSave.push(line);
+    }
+
     startTransition(async () => {
       const result = await createOrder({
         customer_id: values.customer_id,
@@ -194,17 +285,7 @@ export function OrderForm({
         discount: canDiscount ? values.discount : 0,
         notes: values.notes || undefined,
         confirm,
-        lines: values.lines.map((l) => {
-          const p = byId.get(l.product_id);
-          return {
-            product_id: l.product_id,
-            tank_id: showTanks && p?.unit === "L" ? l.tank_id : undefined,
-            qty: l.qty,
-            pack_size: p?.unit === "unit" ? l.pack_size : 1,
-            is_sample: l.is_sample,
-            price: canDiscount && p?.priceVaries && !l.is_sample ? l.price : undefined,
-          };
-        }),
+        lines: toSave,
       });
       if (!result.ok) {
         toast.error(result.error);
@@ -220,18 +301,28 @@ export function OrderForm({
   return (
     <form className="grid gap-6" onSubmit={(e) => e.preventDefault()}>
       <section className={cn("grid gap-4 rounded-2xl border bg-card p-6", showStock ? "md:grid-cols-3" : "md:grid-cols-2")}>
-        <Field label={tc("customer")} error={errors.customer_id?.message}>
-          <div className="flex gap-2">
+        {/* min-w-0: a long customer name is cut short instead of making the page wider than a phone */}
+        <Field label={tc("customer")} error={errors.customer_id?.message} className="min-w-0">
+          <div className="flex min-w-0 gap-2">
             <CustomerPicker
               customers={customers}
               value={customerId}
-              onChange={(id) => form.setValue("customer_id", id, { shouldValidate: true })}
-              mineId={userId}
+              onChange={chooseCustomer}
+              onAdd={setAdding}
+              mineId={me.id}
               invalid={Boolean(errors.customer_id)}
-              labels={{ choose: t("chooseCustomer"), search: t("searchCustomers"), noMatch: t("noCustomerMatch"), mine: t("myCustomer") }}
+              labels={{
+                choose: t("chooseCustomer"),
+                search: t("searchCustomers"),
+                noMatch: t("noCustomerMatch"),
+                mine: t("myCustomer"),
+                shared: t("sharedCustomer"),
+                add: (typed) => t("addCustomer", { typed }),
+              }}
             />
             <CustomerDialog
-              salespeople={salespeople}
+              people={people}
+              me={me}
               existing={customers}
               triggerLabel={
                 <>
@@ -241,12 +332,16 @@ export function OrderForm({
               triggerVariant="outline"
               triggerSize="default"
               triggerClassName="h-10 shrink-0"
+              start={adding ?? undefined}
+              open={adding !== null}
+              onOpenChange={(open) => setAdding(open ? {} : null)}
               onSaved={(id) => {
-                form.setValue("customer_id", id, { shouldValidate: true });
+                chooseCustomer(id);
                 router.refresh(); // brings the new customer into the list
               }}
             />
           </div>
+          {customer ? <CustomerCard key={customer.id} customer={customer} people={people} me={me} existing={customers} onSaved={() => router.refresh()} /> : null}
         </Field>
         {showStock ? (
           <Field label={tc("facility")} error={errors.facility_id?.message}>
@@ -283,8 +378,8 @@ export function OrderForm({
                   form.setValue("currency", c);
                   // With a rate every line stays sellable (it is re-priced); without one, start over.
                   if (!khrPerUsd) replace([]);
-                  // A typed price was in the old currency: clear it.
-                  (form.getValues("lines") ?? []).forEach((_, i) => form.setValue(`lines.${i}.price`, ""));
+                  // A typed price was in the old currency: her last one for this customer in the new one, or empty.
+                  (form.getValues("lines") ?? []).forEach((l, i) => fillPrice(i, remembered, l.product_id, packOf(l), c));
                 }}
                 className={cn(
                   "rounded-md text-sm font-semibold transition-colors",
@@ -325,27 +420,45 @@ export function OrderForm({
               const added = linesOf(p.id);
               const here = stocked(p);
               const name = productName(p, locale);
+              const bigBox = p.boxesOnly ? biggestBox(p.boxes) : undefined;
               return (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => pick(p.id)}
+                  onClick={() => pick(p)}
                   aria-pressed={added > 0}
                   data-sku={p.sku}
                   disabled={!here && !added}
                   className={cn(
-                    "relative flex items-start gap-3 rounded-xl border p-3 text-left transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent",
+                    "flex items-start gap-3 rounded-xl border p-3 text-left transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent",
                     added > 0 && "border-primary bg-muted/40",
                   )}
                 >
-                  <ProductThumb category={p.category} className="size-12" />
+                  <span className="flex w-12 shrink-0 flex-col items-center gap-1.5">
+                    <ProductThumb category={p.category} className="size-12" />
+                    {/* under the picture, so it never covers the name (0.8L and 1L differ only at the end) */}
+                    {added > 0 ? (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-semibold text-primary-foreground">
+                        <CheckIcon className="size-3" aria-hidden />
+                        <span className="sr-only">{t("added")}</span>
+                        {added > 1 ? `×${added}` : null}
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="min-w-0 flex-1">
-                    {/* room for the "Added" badge, so it never covers the name */}
-                    <span className={cn("line-clamp-2 text-sm font-semibold", added > 0 && "pr-16")} lang={name === p.nameKm ? "km" : undefined}>
+                    <span className="line-clamp-3 text-sm font-semibold" lang={name === p.nameKm ? "km" : undefined}>
                       {name}
                     </span>
                     <span className="num block text-sm">
-                      {formatUnitPrice(p.orderPrice, currency)} <span className="text-muted-foreground">{perPiece(p)}</span>
+                      {bigBox ? (
+                        <>
+                          <span className="text-muted-foreground">{t("boxOf", { n: bigBox.bottles })}:</span> {formatUnitPrice(listPriceOf(p, bigBox.bottles, 1), currency)}
+                        </>
+                      ) : (
+                        <>
+                          {formatUnitPrice(p.orderPrice, currency)} <span className="text-muted-foreground">{perPiece(p)}</span>
+                        </>
+                      )}
                     </span>
                     {p.boxes.length ? (
                       <span className="block text-xs text-muted-foreground">{t("boxSizes", { sizes: p.boxes.map((b) => b.bottles).join(" · ") })}</span>
@@ -359,12 +472,6 @@ export function OrderForm({
                       </span>
                     ) : null}
                   </span>
-                  {added > 0 ? (
-                    <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
-                      <CheckIcon className="size-3" /> {t("added")}
-                      {added > 1 ? ` ×${added}` : ""}
-                    </span>
-                  ) : null}
                 </button>
               );
             })}
@@ -385,12 +492,16 @@ export function OrderForm({
               const line = lines?.[i];
               const product = byId.get(line?.product_id ?? "");
               if (!product) return null;
-              const packSize = Math.max(1, Number.parseInt(line?.pack_size || "1", 10) || 1);
+              const packSize = packOf(line);
               const sample = Boolean(line?.is_sample);
-              const typedPrice = canDiscount && product.priceVaries;
-              const price = packPrice(product, packSize, toNumber(line?.price) || undefined, sample);
-              const listPrice = packPrice(product, packSize, undefined, false);
+              const typedPrice = mayPrice(product);
+              const last = typedPrice && ownPrice ? lastPrice(remembered, product.id, packSize, currency) : null;
+              const price = linePrice(i);
               const qty = toNumber(line?.qty);
+              const boxes = qtyTogether(i);
+              const listPrice = listPriceOf(product, packSize, boxes);
+              const steps = sample || typedPriceOf(line) !== undefined ? [] : (product.boxes.find((b) => packSize > 1 && b.bottles === packSize)?.tiers ?? []);
+              const reached = steps.filter((s) => s.from <= boxes).at(-1);
               const tank = showTanks ? tanks.find((tk) => tk.id === line?.tank_id) : undefined;
               const inStock = showTanks && product.unit === "L" ? (tank?.volume ?? null) : available(product);
               const over = inStock !== null && qty * packSize > inStock;
@@ -416,7 +527,19 @@ export function OrderForm({
                     </div>
                     <div className="flex items-center gap-3">
                       <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-                        <input type="checkbox" {...form.register(`lines.${i}.is_sample`)} className="size-4 accent-emerald-600" />
+                        <input
+                          type="checkbox"
+                          {...form.register(`lines.${i}.is_sample`, {
+                            // Boxes only: a sample is one bottle; back to boxes when it isn't one after all.
+                            onChange: (e) => {
+                              if (!product.boxesOnly) return;
+                              const pack = e.target.checked ? "1" : firstPack(product);
+                              form.setValue(`lines.${i}.pack_size`, pack);
+                              fillPrice(i, remembered, product.id, Number(pack), currency);
+                            },
+                          })}
+                          className="size-4 accent-emerald-600"
+                        />
                         {t("freeSample")}
                       </label>
                       <Button type="button" variant="ghost" size="icon" onClick={() => remove(i)} aria-label={t("removeLine")}>
@@ -439,8 +562,17 @@ export function OrderForm({
                     ) : null}
                     {product.unit === "unit" && product.boxes.length ? (
                       <Field label={t("pack")}>
-                        <NativeSelect {...form.register(`lines.${i}.pack_size`)} className="h-10">
-                          <option value="1">{t("singles")}</option>
+                        {/* Controlled, so it follows the list when "Single pieces" comes and goes with the free sample tick. */}
+                        <NativeSelect
+                          name={`lines.${i}.pack_size`}
+                          value={String(packSize)}
+                          onChange={(e) => {
+                            form.setValue(`lines.${i}.pack_size`, e.target.value);
+                            fillPrice(i, remembered, product.id, Number(e.target.value), currency); // a price is for one box size
+                          }}
+                          className="h-10"
+                        >
+                          {product.boxesOnly && !sample ? null : <option value="1">{t("singles")}</option>}
                           {product.boxes.map((b) => (
                             <option key={b.bottles} value={String(b.bottles)}>
                               {t("boxOf", { n: b.bottles })}
@@ -460,9 +592,22 @@ export function OrderForm({
                       <Input {...form.register(`lines.${i}.qty`)} inputMode="decimal" placeholder="0" className="h-10" />
                     </Field>
                     {typedPrice ? (
-                      <Field label={t("price")} error={lineErr?.price?.message} hint={t("listPrice", { price: formatUnitPrice(listPrice, currency) })}>
+                      <Field
+                        label={product.priceVaries ? t("price") : t("yourPrice")}
+                        optional={!product.priceVaries}
+                        error={lineErr?.price?.message}
+                        hint={
+                          line?.remembered && last ? (
+                            <span className="font-medium text-blue-700">{t("yourLastPrice", { date: formatDate(last.at) })}</span>
+                          ) : (
+                            [t("listPrice", { price: formatUnitPrice(listPrice, currency) }), last ? t("lastPrice", { price: formatUnitPrice(last.price, currency) }) : null]
+                              .filter(Boolean)
+                              .join(" · ")
+                          )
+                        }
+                      >
                         <Input
-                          {...form.register(`lines.${i}.price`)}
+                          {...form.register(`lines.${i}.price`, { onChange: () => form.setValue(`lines.${i}.remembered`, false) })}
                           inputMode="decimal"
                           placeholder={String(listPrice)}
                           className="h-10"
@@ -470,7 +615,7 @@ export function OrderForm({
                         />
                       </Field>
                     ) : null}
-                    <div className="grid gap-1.5">
+                    <div className="grid content-start gap-1.5">
                       <span className="text-[13px] font-medium">{t("lineTotal")}</span>
                       <div className="num flex h-10 items-center text-sm font-semibold">{formatMoney(lineTotal(i), currency)}</div>
                       {qty > 0 && !sample ? (
@@ -482,6 +627,16 @@ export function OrderForm({
                       ) : null}
                     </div>
                   </div>
+                  {steps.length ? (
+                    <p className="num flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground" data-qa="box-steps">
+                      {steps.map((s) => (
+                        <span key={s.from} className={cn(s === reached && "font-semibold text-emerald-700")}>
+                          {t("boxStep", { n: s.from, price: formatUnitPrice(inOrderCurrency(product, s.price), currency) })}
+                        </span>
+                      ))}
+                      {boxes > qty ? <span>{t("boxesTogether", { n: boxes })}</span> : null}
+                    </p>
+                  ) : null}
                 </div>
               );
             })}
@@ -518,7 +673,9 @@ export function OrderForm({
           ) : null}
           <div className="flex justify-between border-t pt-3 text-base font-bold">
             <span>{tc("total")}</span>
-            <span className="num">{formatMoney(total, currency)}</span>
+            <span className="num" data-qa="order-total">
+              {formatMoney(total, currency)}
+            </span>
           </div>
           <Button type="button" className="h-10" disabled={pending} onClick={form.handleSubmit((v) => send(v, true))}>
             {pending ? tc("saving") : t("createConfirm")}

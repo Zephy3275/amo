@@ -1,6 +1,6 @@
 // npm run seed   (development branch only: needs ALLOW_SEED=1)
 //
-// 1. Creates the four test logins in Neon Auth (its sign-up API, like the
+// 1. Creates the five test logins in Neon Auth (its sign-up API, like the
 //    browser); existing ones are reused.
 // 2. Writes their profiles (role, facility) over the owner connection.
 // 3. Makes owner@amo.test a Neon Auth admin, so the Users page works, and
@@ -10,6 +10,9 @@
 //    transaction. There auth.uid() is NULL, so the triggers keep the
 //    historical authors and dates the story needs (a user request through
 //    the Data API could not write them). Skipped when stock movements exist.
+// 5. Says whose customer each demo customer is (Phase 8b): most are Sreymom's,
+//    one she shares with Bopha, one Bopha's, one the owner's. Customers that
+//    already belong to someone are left alone.
 //
 // Requires npm run db:migrate and npm run db:seed first.
 import pg from "pg";
@@ -30,6 +33,7 @@ const TEST_USERS = [
   { key: "owner", email: "owner@amo.test", full_name: "Chantha Meas", role: "owner", facility: null },
   { key: "manager", email: "manager@amo.test", full_name: "Vannak Sok", role: "manager", facility: null },
   { key: "sales", email: "sales@amo.test", full_name: "Sreymom Kim", role: "staff_sales", facility: "PP-REF" },
+  { key: "sales2", email: "sales2@amo.test", full_name: "Bopha Lim", role: "staff_sales", facility: "PP-REF" },
   { key: "ops", email: "ops@amo.test", full_name: "Rithy Phan", role: "staff_ops", facility: "PP-REF" },
 ];
 
@@ -119,6 +123,28 @@ try {
       await db.query("rollback");
       throw error;
     }
+  }
+
+  // ---- whose customer is whose --------------------------------------------
+  const CUSTOMERS = [
+    { name: "Angkor Petro Station", of: "sales", address: "National Road 6, Siem Reap" },
+    { name: "Brasith Transport", of: "sales", address: "Street 598, Toul Kork, Phnom Penh" },
+    { name: "Lucky Auto Parts", of: "sales", with: "sales2", address: "Street 271, Phnom Penh" },
+    { name: "សុខា យានដ្ឋាន (Sokha Garage)", of: "sales2", address: "Sivutha Boulevard, Siem Reap" },
+    { name: "Mekong Logistics Co., Ltd.", of: "owner", address: "National Road 1, Kandal" },
+  ];
+  console.log("\nWhose customer is whose:");
+  for (const c of CUSTOMERS) {
+    const { rows: [mine] } = await db.query(
+      `update public.customers set salesperson_id = $2, address = coalesce(address, $3)
+        where name = $1 and salesperson_id is null and not for_everyone returning id`,
+      [c.name, ids[c.of], c.address],
+    );
+    if (!mine) continue;
+    if (c.with) {
+      await db.query("insert into public.customer_shares (customer_id, salesperson_id) values ($1, $2) on conflict do nothing", [mine.id, ids[c.with]]);
+    }
+    console.log(`  ${c.name}: ${c.of}${c.with ? `, shared with ${c.with}` : ""}`);
   }
 
   console.log(`\nDone. Sign in with any test user and the password "${PASSWORD}":`);

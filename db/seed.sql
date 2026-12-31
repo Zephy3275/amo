@@ -69,10 +69,12 @@ join public.facilities f on f.code = t.facility_code
 left join public.products p on p.sku = t.sku;
 
 -- ----- Customers -------------------------------------------------------
-insert into public.customers (name, phone, type, terms_days, notes) values
-  ('Angkor Petro Station',        '012 345 678', 'station',  0,  'Pays by bank transfer on delivery'),
-  ('Mekong Logistics Co., Ltd.',  '023 998 120', 'company',  0,  null),
-  ('Brasith Transport',           '012 423 040', 'company',  7,  'Weekly terms agreed by the owner'),
-  ('សុខា យានដ្ឋាន (Sokha Garage)', '012 345 679', 'reseller', 14, null),
-  ('Lucky Auto Parts',            '016 777 205', 'reseller', 0,  null),
-  ('Walk-in customer',            null,          'retail',   0,  'Counter sales');
+-- Who looks after them is set by npm run seed (it needs the logins); the
+-- walk-in customer is for everyone.
+insert into public.customers (name, phone, type, terms_days, notes, for_everyone) values
+  ('Angkor Petro Station',        '012 345 678', 'station',  0,  'Pays by bank transfer on delivery', false),
+  ('Mekong Logistics Co., Ltd.',  '023 998 120', 'company',  0,  null, false),
+  ('Brasith Transport',           '012 423 040', 'company',  7,  'Weekly terms agreed by the owner', false),
+  ('សុខា យានដ្ឋាន (Sokha Garage)', '012 345 679', 'reseller', 14, null, false),
+  ('Lucky Auto Parts',            '016 777 205', 'reseller', 0,  null, false),
+  ('Walk-in customer',            null,          'retail',   0,  'Counter sales', true);

@@ -35,7 +35,9 @@
     "today": "ថ្ងៃនេះ",
     "noData": "មិនទាន់មានទិន្នន័យ",
     "optional": "មិនចាំបាច់",
-    "saving": "កំពុងរក្សាទុក…"
+    "saving": "កំពុងរក្សាទុក…",
+    "name": "Name",
+    "editNamed": "Edit {name}"
   },
   "login": {
     "title": "ចូលប្រើប្រព័ន្ធ",
@@ -142,7 +144,14 @@
     "freeSample": "គំរូឥតគិតថ្លៃ",
     "price": "តម្លៃ",
     "listPrice": "តម្លៃក្នុងបញ្ជី {price}",
-    "priceChanges": "កំណត់តម្លៃនៅពេលបញ្ជាទិញនីមួយៗ"
+    "priceChanges": "កំណត់តម្លៃនៅពេលបញ្ជាទិញនីមួយៗ",
+    "boxStep": "From {n} boxes {price}",
+    "boxesTogether": "{n} boxes of this size in total",
+    "sharedCustomer": "Shared",
+    "addCustomer": "Add {typed} as a new customer",
+    "yourPrice": "Your own price",
+    "yourLastPrice": "Your price for this customer on {date}",
+    "lastPrice": "last time {price}"
   },
   "payment": {
     "title": "កត់ត្រាការបង់ប្រាក់",
@@ -223,5 +232,59 @@
     "wrongCurrent": "ពាក្យសម្ងាត់បច្ចុប្បន្នរបស់អ្នកមិនត្រឹមត្រូវទេ",
     "changed": "បានប្តូរពាក្យសម្ងាត់។ សូមប្រើពាក្យសម្ងាត់ថ្មីនៅពេលចូលលើកក្រោយ។",
     "failed": "មិនអាចប្តូរពាក្យសម្ងាត់បានទេ។ សូមព្យាយាមម្តងទៀត។"
+  },
+  "menu": {
+    "customers": "អតិថិជន"
+  },
+  "customers": {
+    "add": "Add customer",
+    "edit": "Edit customer",
+    "phone": "Phone",
+    "twin": "Already a customer: {name}",
+    "takenBy": "Already {name}'s customer",
+    "taken": "Already a customer",
+    "lookedAfterBy": "Looked after by",
+    "nobody": "Nobody (owner and managers only)",
+    "everyone": "Everyone (walk-in)",
+    "leftPerson": "Someone who left",
+    "sharedWith": "Shared with",
+    "sharedHint": "They see this customer and its orders too, and every sale counts for all of them.",
+    "sharedLocked": "Only the owner or a manager can take someone off.",
+    "sharedByName": "{name}'s customer, shared with you",
+    "noColleagues": "This customer is yours.",
+    "area": "Area",
+    "areaHint": "e.g. district or market",
+    "address": "Address",
+    "addressHint": "A tap on it opens Google Maps",
+    "mapLink": "Google Maps link",
+    "mapHint": "In Google Maps: Share, then Copy link",
+    "useLocation": "Use my location",
+    "locating": "Finding you…",
+    "locationFailed": "Your location could not be found. Allow it in the browser, or paste a link.",
+    "termsField": "Payment terms (days)",
+    "termsHint": "0 = due on confirmation (the default)",
+    "mySubtitle": "Your customers, and the ones shared with you.",
+    "empty": "No customers yet. Add your first one.",
+    "sharedWithNames": "Shared with {names}",
+    "map": "Map",
+    "noPhone": "No phone number",
+    "nameHint": "Left empty, the phone number is shown",
+    "phone2": "Second phone",
+    "addPhone2": "Second number",
+    "noAddress": "No address yet",
+    "editShort": "Edit",
+    "photo": "Photo of the shop",
+    "addPhoto": "Add a photo",
+    "changePhoto": "Change photo",
+    "removePhoto": "Remove photo",
+    "removePhotoSure": "Remove this photo?",
+    "photoUnreadable": "This picture can't be opened. Take a new photo, or choose a JPG or PNG.",
+    "photoFailed": "The photo could not be saved. Check your connection and try again."
+  },
+  "customerTypes": {
+    "company": "Company",
+    "station": "Fuel station",
+    "reseller": "Reseller",
+    "retail": "Retail"
   }
 }

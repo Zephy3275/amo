@@ -87,6 +87,13 @@ export function formatSold(litres: number, units: number): string {
   return soldParts(litres, units).join(" · ");
 }
 
+const boxes = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
+
+/** Boxes for sales pay, parts of a box included: "12.5 boxes", "1 box", "0.333 boxes". */
+export function formatBoxes(n: number): string {
+  return `${boxes.format(n)} ${n === 1 ? "box" : "boxes"}`;
+}
+
 export function formatNumber(n: number | null | undefined): string {
   return n == null ? "—" : whole.format(Number(n));
 }
@@ -145,6 +152,24 @@ export function formatDayLabel(isoDate: string): string {
 export function khDate(daysAgo = 0, now = new Date()): string {
   const kh = new Date(now.getTime() + KH_OFFSET_MS);
   return new Date(Date.UTC(kh.getUTCFullYear(), kh.getUTCMonth(), kh.getUTCDate() - daysAgo)).toISOString().slice(0, 10);
+}
+
+/** The Cambodian month now, as "2027-01". */
+export function khMonth(now = new Date()): string {
+  return khDate(0, now).slice(0, 7);
+}
+
+/** "2027-01" and -1: "2026-12". */
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+}
+
+const monthFmt = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
+
+/** "2027-01" (or a date in it): "January 2027". */
+export function formatMonth(month: string): string {
+  return monthFmt.format(new Date(`${month.slice(0, 7)}-01T00:00:00Z`));
 }
 
 /** ISO timestamp of Cambodian midnight `daysAgo` days ago (for created_at >= filters). */
