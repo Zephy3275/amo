@@ -1,7 +1,8 @@
 import type { DB } from "@/lib/db/server";
-import type { BoxOption, CustomerOption, FacilityOption, ProductOption, Salesperson, StockOption, TankOption } from "@/components/forms/types";
-import type { CustomerRow } from "@/components/forms/customer-dialog";
-import { fetchProductStock, fetchTankLevels, type TankLevel } from "@/lib/data";
+import type { BoxOption, CustomerRow, FacilityOption, Me, ProductOption, Salesperson, StockOption, TankOption } from "@/components/forms/types";
+import type { AuthedUser } from "@/lib/auth";
+import { fetchAll, fetchProductStock, fetchTankLevels, type TankLevel } from "@/lib/data";
+import { fetchSettings } from "@/lib/settings";
 
 export function toTankOption(t: TankLevel): TankOption {
   return {
@@ -43,16 +44,23 @@ export async function fetchProductBoxes(db: DB): Promise<Map<string, BoxOption[]
 }
 
 const CUSTOMER_COLUMNS =
-  "id, name, phone, type, terms_days, notes, active, area, address, map_url, salesperson_id, for_everyone, shares:customer_shares(salesperson_id)";
+  "id, name, phone, phone2, type, terms_days, notes, active, area, address, map_url, photo, salesperson_id, for_everyone, shares:customer_shares(salesperson_id)";
 
-/** Customers with everything their form needs, by name. RLS decides which: sales staff get their own, shared ones and the walk-in. */
-export async function fetchCustomers(db: DB): Promise<CustomerRow[]> {
-  const { data, error } = await db.from("customers").select(CUSTOMER_COLUMNS).eq("shares.active", true).order("name");
-  if (error) throw new Error(`customers: ${error.message}`);
-  return data.map((c) => ({
+/**
+ * Customers with everything their form needs, by name. RLS decides which:
+ * sales staff get their own, shared ones and the walk-in; a manager everyone's
+ * but the owner's own.
+ */
+export async function fetchCustomers(db: DB, opts: { activeOnly?: boolean } = {}): Promise<CustomerRow[]> {
+  const rows = await fetchAll((from, to) => {
+    const query = db.from("customers").select(CUSTOMER_COLUMNS).eq("shares.active", true);
+    return (opts.activeOnly ? query.eq("active", true) : query).order("name").order("id").range(from, to);
+  });
+  return rows.map((c) => ({
     id: c.id,
     name: c.name,
     phone: c.phone,
+    phone2: c.phone2,
     type: c.type,
     termsDays: c.terms_days,
     notes: c.notes,
@@ -60,10 +68,18 @@ export async function fetchCustomers(db: DB): Promise<CustomerRow[]> {
     area: c.area,
     address: c.address,
     mapUrl: c.map_url,
+    photo: c.photo,
     salespersonId: c.salesperson_id,
     sharedWith: c.shares.map((s) => s.salesperson_id),
     forEveryone: c.for_everyone,
   }));
+}
+
+/** The signed-in person, for the customer forms. */
+export async function loadMe(db: DB, user: AuthedUser): Promise<Me> {
+  const { role } = user.profile;
+  const ownersApart = role === "manager" && !(await fetchSettings(db)).managersSeeOwnerCustomers;
+  return { id: user.id, boss: role === "owner" || role === "manager", ownersApart };
 }
 
 /** Who can look after a customer: active owners, managers and salespeople. Sales staff may read these names too. */
@@ -82,7 +98,7 @@ export async function loadSalespeople(db: DB): Promise<Salesperson[]> {
  */
 export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean; withStock?: boolean } = {}) {
   const withStock = opts.withStock ?? true;
-  const [facilitiesRes, productsRes, boxes, tankLevels, productStock, customersRes, rateRes] = await Promise.all([
+  const [facilitiesRes, productsRes, boxes, tankLevels, productStock, customers, rateRes] = await Promise.all([
     db.from("facilities").select("id, code, name").eq("active", true).order("code"),
     db
       .from("products")
@@ -92,19 +108,11 @@ export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean; w
     fetchProductBoxes(db),
     withStock ? fetchTankLevels(db) : Promise.resolve([]),
     withStock ? fetchProductStock(db) : Promise.resolve({ total: new Map<string, number>(), byFacility: new Map<string, { facilityId: string; qty: number }[]>() }),
-    opts.withCustomers
-      ? db
-          .from("customers")
-          .select("id, name, phone, type, area, salesperson_id, for_everyone, shares:customer_shares(salesperson_id)")
-          .eq("active", true)
-          .eq("shares.active", true)
-          .order("name")
-      : Promise.resolve({ data: [], error: null }),
+    opts.withCustomers ? fetchCustomers(db, { activeOnly: true }) : Promise.resolve([]),
     db.from("exchange_rates").select("khr_per_usd").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   if (productsRes.error) throw new Error(`products: ${productsRes.error.message}`);
-  if (customersRes.error) throw new Error(`customers: ${customersRes.error.message}`);
 
   const facilities: FacilityOption[] = (facilitiesRes.data ?? []).map((f) => ({ id: f.id, code: f.code, name: f.name }));
   const products: ProductOption[] = (productsRes.data ?? []).map((p) => ({
@@ -125,16 +133,6 @@ export async function loadFormOptions(db: DB, opts: { withCustomers?: boolean; w
   const stock: StockOption[] = [...productStock.byFacility].flatMap(([productId, list]) =>
     list.map((s) => ({ productId, facilityId: s.facilityId, qty: s.qty })),
   );
-  const customers: CustomerOption[] = (customersRes.data ?? []).map((c) => ({
-    id: c.id,
-    name: c.name,
-    phone: c.phone,
-    type: c.type,
-    area: c.area,
-    salespersonId: c.salesperson_id,
-    sharedWith: c.shares.map((s) => s.salesperson_id),
-    forEveryone: c.for_everyone,
-  }));
   /** Riel per dollar for new orders; null until the owner or manager sets one. */
   const khrPerUsd = rateRes.data ? Number(rateRes.data.khr_per_usd) : null;
   return { facilities, products, tanks, stock, customers, tankLevels, khrPerUsd };

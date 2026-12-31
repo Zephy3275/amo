@@ -38,8 +38,8 @@ export type OrderBundle = {
   payments: OrderPayment[];
   movements: { id: string; type: string; qty: number; createdAt: string; tank: string | null; unit: "L" | "unit" | null }[];
   createdByName: string | null;
-  /** Where the customer is: an address, a Google Maps link, or neither. */
-  customerPlace: { address: string | null; mapUrl: string | null };
+  /** What the order page shows about the customer besides the name and first phone number. */
+  customer: { phone2: string | null; address: string | null; mapUrl: string | null; photo: string | null };
 };
 
 /** The rate an order's prices were converted at, when at least one line was converted. */
@@ -76,7 +76,7 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
           .order("created_at")
       : Promise.resolve({ data: [] as never[] }),
     order.createdBy ? db.from("profiles").select("full_name").eq("id", order.createdBy).maybeSingle() : Promise.resolve({ data: null }),
-    db.from("customers").select("address, map_url").eq("id", order.customerId).maybeSingle(),
+    db.from("customers").select("phone2, address, map_url, photo").eq("id", order.customerId).maybeSingle(),
     // Sales staff can't read other people's profiles; on a shared customer they still see who made the order.
     db.rpc("salespeople_names"),
   ]);
@@ -118,6 +118,11 @@ export async function fetchOrderBundle(db: DB, id: string): Promise<OrderBundle 
       unit: m.product?.unit ?? null,
     })),
     createdByName: creatorRes.data?.full_name ?? nameOf.get(order.createdBy ?? "") ?? null,
-    customerPlace: { address: customerRes.data?.address ?? null, mapUrl: customerRes.data?.map_url ?? null },
+    customer: {
+      phone2: customerRes.data?.phone2 ?? null,
+      address: customerRes.data?.address ?? null,
+      mapUrl: customerRes.data?.map_url ?? null,
+      photo: customerRes.data?.photo ?? null,
+    },
   };
 }

@@ -4,7 +4,7 @@ import { authorize } from "@/lib/auth";
 import { type ActionResult, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { formatRate, khDate } from "@/lib/format";
 import { createClient, type DB } from "@/lib/db/server";
-import { isWholePhone } from "@/lib/phone";
+import { isWholePhone, phoneKey } from "@/lib/phone";
 import { customerSchema, exchangeRateSchema, facilitySchema, type ProductInput, productSchema, tankSchema } from "@/lib/validation/catalog";
 import { formToObject } from "@/lib/validation/common";
 import { revalidateAll } from "./revalidate";
@@ -180,13 +180,16 @@ export async function saveCustomer(formData: FormData): Promise<ActionResult<{ i
 
   const { id, salesperson_id, shared_with, ...v } = parsed.data;
   // Owner and manager choose whose customer it is; a salesperson's own new
-  // customers are theirs (the database sets it and refuses anything else).
+  // customers are theirs (the database sets it and refuses anything else). A
+  // manager's form doesn't ask it for a customer the owner shares with them.
   const boss = auth.user.profile.role !== "staff_sales";
   const everyone = salesperson_id === "everyone";
-  const assign = boss ? { salesperson_id: everyone ? null : (salesperson_id ?? null), for_everyone: everyone } : {};
+  const assign = boss && formData.has("salesperson_id") ? { salesperson_id: everyone ? null : (salesperson_id ?? null), for_everyone: everyone } : {};
   const row = {
     ...v,
+    name: v.name ?? null, // empty: the database fills in the phone number
     phone: v.phone ?? null,
+    phone2: v.phone2 && phoneKey(v.phone2) !== phoneKey(v.phone) ? v.phone2 : null, // the same number twice is one number
     notes: v.notes ?? null,
     area: v.area ?? null,
     address: v.address ?? null,
@@ -228,6 +231,18 @@ export async function whoseCustomer(phone: string): Promise<{ taken: boolean; na
   const db = await createClient();
   const { data } = await db.rpc("customer_phone_owner", { p_phone: phone.slice(0, 40) });
   return data?.length ? { taken: true, name: data[0].salesperson } : { taken: false, name: null };
+}
+
+/** The owner's switch: do managers see the customers she looks after herself, with their orders? */
+export async function setManagersSeeOwnerCustomers(on: boolean): Promise<ActionResult> {
+  const auth = await authorize("owner");
+  if (!auth.ok) return auth;
+  const db = await createClient();
+  const { data, error } = await db.from("app_settings").update({ managers_see_owner_customers: on === true }).eq("singleton", true).select("id");
+  if (error) return fromDbError(error);
+  if (!data.length) return fromDbError({ code: "42501", message: "permission denied" });
+  revalidateAll();
+  return success(on ? "Managers now see your own customers" : "Your own customers are now yours alone to see");
 }
 
 /**

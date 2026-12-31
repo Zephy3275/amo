@@ -1,6 +1,6 @@
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon } from "lucide-react";
 import Link from "next/link";
-import { MarkPaidDialog, PayRateDialog, PayWarningDialog, VoidPayDialog } from "@/components/forms/pay-dialogs";
+import { MarkPaidDialog, PayRateDialog, VoidPayDialog } from "@/components/forms/pay-dialogs";
 import { MoneyByCurrency, moneyLines, sumByCurrency } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { StatCard, StatValueLines } from "@/components/stat-card";
@@ -12,7 +12,7 @@ import { requireRole } from "@/lib/auth";
 import { param } from "@/lib/data";
 import { createClient } from "@/lib/db/server";
 import { addMonths, formatBoxes, formatDate, formatMoney, formatMonth, formatNumber, khMonth } from "@/lib/format";
-import { fetchPayMonth, fetchPayOrders, fetchPaySettings, type PayNumbers, type PayOrder, type PayPerson, rateIn, rateParts, ratesAfter, type VoidedPay } from "@/lib/pay";
+import { boxSteps, fetchPayMonth, fetchPayOrders, fetchPayRates, type PayNumbers, type PayOrder, type PayPerson, type PayRate, rateIn, rateParts, ratesAfter, type VoidedPay } from "@/lib/pay";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Sales pay" };
@@ -22,7 +22,15 @@ const owes = (n: PayNumbers) => n.pay.USD > 0 || n.pay.KHR > 0;
 const totalPay = (rows: PayNumbers[]) => ({ KHR: rows.reduce((s, r) => s + r.pay.KHR, 0), USD: rows.reduce((s, r) => s + r.pay.USD, 0) });
 /** "$37.50", "$37.50 + ៛2,204". */
 const payText = (pay: PayNumbers["pay"]) => moneyLines(pay, "USD").join(" + ");
+/** How the dollars add up: "200 × $3.00 + 35 × $2.00 + $4.10 of sales". */
+function sumText(n: PayNumbers): string {
+  const steps = boxSteps(n);
+  const ofSales = Math.round((n.pay.USD - steps.reduce((s, x) => s + x.boxes * x.usd, 0)) * 100) / 100;
+  return [...steps.map((s) => `${formatNumber(s.boxes)} × ${formatMoney(s.usd, "USD")}`), ofSales > 0 ? `${formatMoney(ofSales, "USD")} of sales` : null].filter(Boolean).join(" + ");
+}
 const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+/** The usual rate in words. */
+const usualText = (r: PayRate) => rateParts({ ...r, usdPerBox: r.usdPerBox ?? 0, ownPercent: r.ownPercent ?? 0, sharedPercent: r.sharedPercent ?? 0 }).join(" + ");
 
 /** Whether the orders add up to something else now than what was paid. */
 function changedSince(p: PayPerson): boolean {
@@ -45,9 +53,9 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
 
   const db = await createClient();
   const before = addMonths(month, -1);
-  const [sheet, { rates, warnBoxes }, last] = await Promise.all([
+  const [sheet, rates, last] = await Promise.all([
     fetchPayMonth(db, month),
-    fetchPaySettings(db),
+    fetchPayRates(db),
     // She pays after a month ends, when the page already opens on the next one.
     month === now ? fetchPayMonth(db, before) : Promise.resolve(null),
   ]);
@@ -62,7 +70,7 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
 
   const usual = rateIn(rates, null, month);
   const nextUsual = ratesAfter(rates, null, month);
-  const noRate = sheet.people.every((p) => !p.usdPerBox && !p.ownPercent && !p.sharedPercent);
+  const noRate = sheet.people.every((p) => !p.usdPerBox && !p.usdAfter && !p.ownPercent && !p.sharedPercent);
   // A new rate can start two months back (or in the month on the screen) to three months ahead.
   const months: string[] = [];
   for (let m = month < addMonths(now, -2) ? month : addMonths(now, -2); m <= addMonths(now, 3); m = addMonths(m, 1)) months.push(m);
@@ -73,27 +81,34 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
         title="Sales pay"
         subtitle="What each salesperson sold in a month, and what you owe them. Only you can see this page."
         actions={
-          <nav className="flex items-center gap-1" aria-label="Month">
-            <Button variant="outline" size="icon-lg" asChild>
-              <Link href={href(before)} aria-label="Month before">
-                <ChevronLeftIcon />
+          <>
+            <Button variant="outline" size="lg" asChild>
+              <Link href={`/api/export/sales-pay?month=${month}`} prefetch={false}>
+                <DownloadIcon /> Download for Excel
               </Link>
             </Button>
-            <span className="min-w-40 text-center text-[15px] font-semibold" data-qa="pay-month">
-              {formatMonth(month)}
-            </span>
-            {month < now ? (
+            <nav className="flex items-center gap-1" aria-label="Month">
               <Button variant="outline" size="icon-lg" asChild>
-                <Link href={href(addMonths(month, 1))} aria-label="Month after">
-                  <ChevronRightIcon />
+                <Link href={href(before)} aria-label="Month before">
+                  <ChevronLeftIcon />
                 </Link>
               </Button>
-            ) : (
-              <Button variant="outline" size="icon-lg" disabled aria-label="Month after">
-                <ChevronRightIcon />
-              </Button>
-            )}
-          </nav>
+              <span className="min-w-40 text-center text-[15px] font-semibold" data-qa="pay-month">
+                {formatMonth(month)}
+              </span>
+              {month < now ? (
+                <Button variant="outline" size="icon-lg" asChild>
+                  <Link href={href(addMonths(month, 1))} aria-label="Month after">
+                    <ChevronRightIcon />
+                  </Link>
+                </Button>
+              ) : (
+                <Button variant="outline" size="icon-lg" disabled aria-label="Month after">
+                  <ChevronRightIcon />
+                </Button>
+              )}
+            </nav>
+          </>
         }
       />
 
@@ -103,11 +118,6 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
           <Link href={href(before)} className="font-medium underline underline-offset-2">
             Open {formatMonth(before)}
           </Link>
-        </Notice>
-      ) : null}
-      {boxes > warnBoxes ? (
-        <Notice>
-          <b>{formatBoxes(boxes)} this month, more than {formatNumber(warnBoxes)}.</b> Consider a lower rate.
         </Notice>
       ) : null}
 
@@ -127,9 +137,7 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
           <span className="font-medium">Usual rate </span>
           {usual ? (
             <>
-              <span className="num font-semibold">
-                {rateParts({ usdPerBox: usual.usdPerBox ?? 0, ownPercent: usual.ownPercent ?? 0, sharedPercent: usual.sharedPercent ?? 0 }).join(" + ")}
-              </span>
+              <span className="num font-semibold">{usualText(usual)}</span>
               <span className="text-muted-foreground"> · since {formatMonth(usual.from)}</span>
             </>
           ) : (
@@ -137,14 +145,10 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
           )}
           {nextUsual.map((r) => (
             <p key={r.from} className="num text-muted-foreground">
-              From {formatMonth(r.from)}: {rateParts({ usdPerBox: r.usdPerBox ?? 0, ownPercent: r.ownPercent ?? 0, sharedPercent: r.sharedPercent ?? 0 }).join(" + ")}
+              From {formatMonth(r.from)}: {usualText(r)}
             </p>
           ))}
-          <p className="text-xs text-muted-foreground">
-            {noRate ? "Without a rate nobody is owed anything. " : ""}
-            You are warned above {formatNumber(warnBoxes)} boxes a month.
-            <PayWarningDialog warnBoxes={warnBoxes} />
-          </p>
+          {noRate ? <p className="text-xs text-muted-foreground">Without a rate nobody is owed anything.</p> : null}
         </div>
         <PayRateDialog current={usual} usual={usual} months={months} month={month} />
       </div>
@@ -168,7 +172,8 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
               {sheet.people.map((p) => {
                 const shown = p.paid ?? p; // a paid month shows the numbers it was paid by
                 const mine = rateIn(rates, p.id, month);
-                const hasOwn = mine !== null && (mine.usdPerBox !== null || mine.ownPercent !== null || mine.sharedPercent !== null);
+                const hasOwn = mine !== null && (mine.usdPerBox !== null || mine.firstBoxes !== null || mine.ownPercent !== null || mine.sharedPercent !== null);
+                const left = Math.round((boxesOf(shown) - shown.fullBoxes) * 1000) / 1000;
                 const next = ratesAfter(rates, p.id, month)[0];
                 return (
                   <TableRow key={p.id} data-person={p.name} className={cn(p.id === chosen?.id && "bg-muted/40")}>
@@ -187,7 +192,7 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
                     </TableCell>
                     <Sold boxes={shown.ownBoxes} sales={shown.own} />
                     <Sold boxes={shown.sharedBoxes} sales={shown.shared} />
-                    <TableCell className={cn(TD, "min-w-48 whitespace-normal")}>
+                    <TableCell className={cn(TD, "min-w-40 whitespace-normal")}>
                       {rateParts(shown).map((part) => (
                         <p key={part} className="num">
                           {part}
@@ -198,6 +203,9 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
                     </TableCell>
                     <TableCell className={cn(TD, "text-right")}>
                       <span className="text-base font-bold">{owes(shown) ? <MoneyByCurrency totals={shown.pay} className="items-end" /> : "—"}</span>
+                      {/* wraps, so "Mark as paid" stays on the screen of a laptop */}
+                      {owes(shown) ? <p className="num ml-auto max-w-36 text-xs whitespace-normal text-muted-foreground">{sumText(shown)}</p> : null}
+                      {left > 0 ? <p className="num ml-auto max-w-36 text-xs whitespace-normal text-muted-foreground">{left} of a box left over</p> : null}
                       {p.paid ? (
                         <Pill tone="green" className="mt-1">
                           Paid {formatDate(p.paid.at)}
@@ -252,7 +260,7 @@ export default async function SalesPayPage(props: PageProps<"/admin/pay">) {
       ) : null}
       <p className="mt-4 text-xs text-muted-foreground">
         Every order counts in the month it was confirmed, also when the customer hasn&apos;t paid yet. Cancelled orders, drafts and free samples don&apos;t.
-        One box is 24 bottles; parts of a box count too. Orders of a shared customer are split evenly.
+        One box is 24 bottles: smaller boxes and single bottles add up over the month, and only full boxes are paid. Orders of a shared customer are split evenly.
       </p>
 
       {chosen ? <Orders name={chosen.name} month={month} orders={orders} voided={sheet.voided.filter((v) => v.personId === chosen.id)} closeHref={href(month)} /> : null}

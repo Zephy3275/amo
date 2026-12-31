@@ -33,6 +33,8 @@ export function FormDialog<T = undefined>({
   cancelLabel = "Cancel",
   pendingLabel = "Saving…",
   className,
+  open: openNow,
+  onOpenChange,
   children,
 }: {
   title: string;
@@ -50,9 +52,14 @@ export function FormDialog<T = undefined>({
   cancelLabel?: string;
   pendingLabel?: string;
   className?: string;
+  /** Give both when something else than the button opens it too. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: (fieldError: (name: string) => string | undefined) => React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openNow ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const { pending, onSubmit, fieldError } = useServerAction(action, {
     onSuccess: (result) => {
       setOpen(false);

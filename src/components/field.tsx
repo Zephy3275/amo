@@ -20,7 +20,8 @@ export function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className={cn("grid gap-1.5", className)}>
+    // content-start: next to a taller field the label stays on top instead of spreading out
+    <div className={cn("grid content-start gap-1.5", className)}>
       <Label htmlFor={htmlFor} className="text-[13px] font-medium">
         {label}
         {optional ? <span className="font-normal text-muted-foreground"> (optional)</span> : null}

@@ -1253,7 +1253,7 @@ console.log("\nSALES PAY");
   m = await pay("2028-04");
   ok(m["Sreymom Kim"].full === 11 && m["Sreymom Kim"].usd === 32, "two boxes of 6 fill the half box that was left: the 11th box, at the lower rate", JSON.stringify(m["Sreymom Kim"]));
 
-  await rate(B, "2028-05", 2, null, null); // like the two sellers with the provinces: the lower rate from the first box on
+  await rate(B, "2028-05", 2, null, null); // the lower rate from the first box on
   await sell(B, lucky, stepDay("2028-05", 1), [box(24)]);
   m = await pay("2028-05");
   ok(show(m["Bopha Lim"], "full", "rate", "first", "after", "usd") === "[12,2,10,2,24]" && m["Sreymom Kim"].usd === 34, "someone who only gets the lower rate: 12 x $2 = $24, while Sreymom gets 10 x $3 + 2 x $2 = $34 for the same boxes", JSON.stringify(m));

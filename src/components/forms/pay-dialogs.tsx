@@ -6,13 +6,13 @@ import { moneyLines } from "@/components/money";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { markPayPaid, savePayRate, savePayWarning, voidPayStatement } from "@/lib/actions/pay";
-import { formatBoxes, formatMonth } from "@/lib/format";
-import { type PayNumbers, rateParts } from "@/lib/pay";
+import { markPayPaid, savePayRate, voidPayStatement } from "@/lib/actions/pay";
+import { formatBoxes, formatMoney, formatMonth, formatNumber } from "@/lib/format";
+import { boxSteps, type PayNumbers, rateParts } from "@/lib/pay";
 import { cn } from "@/lib/utils";
 import { FormDialog } from "./form-dialog";
 
-type RateNumbers = { usdPerBox: number | null; ownPercent: number | null; sharedPercent: number | null };
+type RateNumbers = { usdPerBox: number | null; firstBoxes: number | null; usdAfter: number | null; ownPercent: number | null; sharedPercent: number | null };
 
 /**
  * A new rate from a month on: everyone's usual one, or (with `person`) one
@@ -68,6 +68,26 @@ export function PayRateDialog({
               </NativeSelect>
             </Field>
           </div>
+          <fieldset className="grid gap-3 rounded-xl border bg-muted/30 p-3 pt-1 sm:grid-cols-2">
+            <legend className="px-1 text-[13px] font-medium">
+              Another rate after some boxes <span className="font-normal text-muted-foreground">(optional)</span>
+            </legend>
+            <Field label="After how many boxes a month" error={err("first_boxes")}>
+              <Input
+                name="first_boxes"
+                inputMode="numeric"
+                defaultValue={typed(current?.firstBoxes)}
+                placeholder={person ? `usual: ${usual?.firstBoxes ?? "no limit"}` : "no limit"}
+                className="bg-white"
+              />
+            </Field>
+            <Field label="Dollars per box after that" error={err("usd_after")}>
+              <Input name="usd_after" inputMode="decimal" defaultValue={typed(current?.usdAfter)} placeholder={person && usual?.usdAfter != null ? `usual: ${usual.usdAfter}` : undefined} className="bg-white" />
+            </Field>
+            <p className="text-xs text-muted-foreground sm:col-span-2">
+              Only the boxes above that number get it. Leave both empty to {person ? "use the usual one" : "pay the same for every box"}.
+            </p>
+          </fieldset>
           <div className="grid grid-cols-2 gap-3">
             <Field label="% of own customers' sales" error={err("own_percent")}>
               <Input name="own_percent" inputMode="decimal" defaultValue={person ? typed(current?.ownPercent) : typed(current?.ownPercent ?? 0)} placeholder={usualHint(usual?.ownPercent)} required={!person} />
@@ -77,28 +97,6 @@ export function PayRateDialog({
             </Field>
           </div>
         </>
-      )}
-    </FormDialog>
-  );
-}
-
-/** Above how many boxes a month the page suggests a lower rate. */
-export function PayWarningDialog({ warnBoxes }: { warnBoxes: number }) {
-  return (
-    <FormDialog
-      title="When to warn you"
-      description="When all salespeople together sell more boxes than this in a month, this page suggests a lower rate."
-      triggerLabel="Change"
-      triggerVariant="link"
-      triggerSize="xs"
-      triggerClassName="h-auto px-1 underline"
-      triggerAriaLabel="Change when to warn"
-      action={savePayWarning}
-    >
-      {(err) => (
-        <Field label="Boxes in a month" error={err("warn_boxes")}>
-          <Input name="warn_boxes" inputMode="numeric" defaultValue={warnBoxes} required />
-        </Field>
       )}
     </FormDialog>
   );
@@ -116,6 +114,7 @@ function Line({ label, value, strong }: { label: string; value: React.ReactNode;
 /** What the owner is about to pay, once more, and "Mark as paid". The month then keeps these numbers. */
 export function MarkPaidDialog({ person, month, running }: { person: PayNumbers & { id: string; name: string }; month: string; /** The month isn't over yet. */ running: boolean }) {
   const { ownBoxes: own, sharedBoxes: shared } = person;
+  const percentages = rateParts({ ...person, usdPerBox: 0, firstBoxes: null, usdAfter: null }).filter((part) => part.includes("%"));
   return (
     <FormDialog
       title={`Pay ${person.name} for ${formatMonth(month)}`}
@@ -133,9 +132,16 @@ export function MarkPaidDialog({ person, month, running }: { person: PayNumbers 
           <input type="hidden" name="pay_usd" value={person.pay.USD} />
           <input type="hidden" name="pay_khr" value={person.pay.KHR} />
           <div className="grid gap-2 rounded-xl bg-muted/60 px-4 py-3 text-sm" data-qa="pay-summary">
-            <Line label="Boxes" value={own && shared ? `${formatBoxes(own)} own + ${formatBoxes(shared)} shared = ${formatBoxes(own + shared)}` : formatBoxes(own + shared)} />
-            {rateParts(person).map((part, i) => (
-              <Line key={part} label={i === 0 ? "Rate" : ""} value={part} />
+            <Line label="Boxes sold" value={own && shared ? `${formatBoxes(own)} own + ${formatBoxes(shared)} shared = ${formatBoxes(own + shared)}` : formatBoxes(own + shared)} />
+            {boxSteps(person).map((step, i) => (
+              <Line
+                key={step.usd}
+                label={i === 0 ? "Full boxes" : "After that"}
+                value={`${formatNumber(step.boxes)} × ${formatMoney(step.usd, "USD")} = ${formatMoney(step.boxes * step.usd, "USD")}`}
+              />
+            ))}
+            {percentages.map((part, i) => (
+              <Line key={part} label={i === 0 ? "On top" : ""} value={part} />
             ))}
             <Line label="To pay" value={moneyLines(person.pay, "USD").join(" + ")} strong />
           </div>

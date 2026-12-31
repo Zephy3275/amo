@@ -3,13 +3,13 @@
 import { MapPinIcon, PhoneIcon, SearchIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { CustomerDialog, type CustomerRow } from "@/components/forms/customer-dialog";
-import type { Me, Salesperson } from "@/components/forms/types";
+import { CustomerDialog } from "@/components/forms/customer-dialog";
+import type { CustomerRow, Me, Salesperson } from "@/components/forms/types";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { mapHref } from "@/lib/maps";
-import { phoneKey, telHref } from "@/lib/phone";
+import { phoneMatches, telHref } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 /** A salesperson's customers as cards: search, tap to call, tap for the map, add, edit and share. */
@@ -32,13 +32,12 @@ export function MyCustomers({
   const [query, setQuery] = useState("");
 
   const needle = query.trim().toLowerCase();
-  const digits = phoneKey(needle);
   const shown = customers
     .filter(
       (c) =>
         !needle ||
         [c.name, c.area ?? "", c.address ?? ""].some((s) => s.toLowerCase().includes(needle)) ||
-        (digits.length >= 3 && phoneKey(c.phone).includes(digits)),
+        phoneMatches(needle, c.phone, c.phone2),
     )
     .sort((a, b) => Number(b.active) - Number(a.active));
 
@@ -70,7 +69,7 @@ export function MyCustomers({
       ) : (
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {shown.map((c) => {
-            const tel = telHref(c.phone);
+            const phones = [c.phone, c.phone2].filter((p): p is string => telHref(p) !== null);
             const map = mapHref(c);
             return (
               <li key={c.id} data-customer={c.name} className={cn("flex flex-col gap-3 rounded-2xl border bg-card p-4", !c.active && "opacity-60")}>
@@ -86,12 +85,14 @@ export function MyCustomers({
                   <CustomerDialog customer={c} people={people} me={me} existing={customers} triggerVariant="outline" triggerSize="icon-lg" />
                 </div>
                 <div className="mt-auto grid grid-cols-2 gap-2">
-                  {tel ? (
-                    <Button variant="outline" asChild className="h-11 min-w-0">
-                      <a href={tel}>
-                        <PhoneIcon /> <span className="truncate">{c.phone}</span>
-                      </a>
-                    </Button>
+                  {phones.length ? (
+                    phones.map((phone) => (
+                      <Button key={phone} variant="outline" asChild className="h-11 min-w-0">
+                        <a href={telHref(phone) ?? undefined}>
+                          <PhoneIcon /> <span className="truncate">{phone}</span>
+                        </a>
+                      </Button>
+                    ))
                   ) : (
                     <span className="grid h-11 place-items-center rounded-lg border border-dashed px-2 text-xs text-muted-foreground">{t("noPhone")}</span>
                   )}

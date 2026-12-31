@@ -147,7 +147,11 @@
     "priceChanges": "កំណត់តម្លៃនៅពេលបញ្ជាទិញនីមួយៗ",
     "boxStep": "From {n} boxes {price}",
     "boxesTogether": "{n} boxes of this size in total",
-    "sharedCustomer": "Shared"
+    "sharedCustomer": "Shared",
+    "addCustomer": "Add {typed} as a new customer",
+    "yourPrice": "Your own price",
+    "yourLastPrice": "Your price for this customer on {date}",
+    "lastPrice": "last time {price}"
   },
   "payment": {
     "title": "កត់ត្រាការបង់ប្រាក់",
@@ -263,7 +267,12 @@
     "empty": "No customers yet. Add your first one.",
     "sharedWithNames": "Shared with {names}",
     "map": "Map",
-    "noPhone": "No phone number"
+    "noPhone": "No phone number",
+    "nameHint": "Left empty, the phone number is shown",
+    "phone2": "Second phone",
+    "addPhone2": "Second number",
+    "noAddress": "No address yet",
+    "editShort": "Edit"
   },
   "customerTypes": {
     "company": "Company",

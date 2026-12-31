@@ -36,9 +36,9 @@ export async function OrderDetail({
   const ts = await getTranslations("status");
   const tp = await getTranslations("payment");
   const tcu = await getTranslations("customers");
-  const { order, items, payments, movements, createdByName, customerPlace } = bundle;
-  const tel = telHref(order.customerPhone);
-  const map = mapHref(customerPlace);
+  const { order, items, payments, movements, createdByName, customer } = bundle;
+  const phones = [order.customerPhone, customer.phone2].filter((p): p is string => telHref(p) !== null);
+  const map = mapHref(customer);
   const rate = conversionRate(bundle);
   const payable = (order.status === "confirmed" || order.status === "delivered") && order.balance > 0;
   const statusLabels = {
@@ -67,16 +67,16 @@ export async function OrderDetail({
               .join(" · ")}
             {createdByName ? ` · ${t("createdBy")} ${createdByName}` : ""}
           </p>
-          {tel || map ? (
+          {phones.length || map ? (
             <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-sm" data-qa="customer-contact">
-              {tel ? (
-                <a href={tel} className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline">
-                  <PhoneIcon className="size-4 text-muted-foreground" /> {order.customerPhone}
+              {phones.map((phone) => (
+                <a key={phone} href={telHref(phone) ?? undefined} className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline">
+                  <PhoneIcon className="size-4 text-muted-foreground" /> {phone}
                 </a>
-              ) : null}
+              ))}
               {map ? (
                 <a href={map} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-medium underline-offset-2 hover:underline">
-                  <MapPinIcon className="size-4 text-muted-foreground" /> {customerPlace.address ?? tcu("map")}
+                  <MapPinIcon className="size-4 text-muted-foreground" /> {customer.address ?? tcu("map")}
                 </a>
               ) : null}
             </p>

@@ -276,8 +276,8 @@ await check("owner", "reads what is owed this month, for salespeople only", asyn
   return paid.some((p) => p.salesperson_id === sales.user.id) && pay.data.every((p) => p.earns || (Number(p.pay_usd) === 0 && Number(p.pay_khr) === 0));
 });
 for (const [name, who] of [["anon", { db: anon }], ["sales", sales], ["ops", ops], ["manager", manager]]) {
-  await check(name, "reads no rates, no pay settings and no paid months", async () => {
-    const res = await Promise.all(["pay_rates", "pay_settings", "pay_statements"].map((t) => who.db.from(t).select("id")));
+  await check(name, "reads no rates and no paid months", async () => {
+    const res = await Promise.all(["pay_rates", "pay_statements"].map((t) => who.db.from(t).select("id")));
     return res.every((r) => denied(r) || r.data.length === 0);
   });
   await check(name, "cannot see sales pay, set a rate, mark a month as paid or void one", async () => {
@@ -301,6 +301,74 @@ await check("manager", "cannot say how a product counts for sales pay", async ()
   const res = await manager.db.from("products").update({ pay_box_pieces: 7 }).eq("sku", "DSL").select("id");
   return denied(res) && /Only the owner/.test(res.error.message);
 });
+
+// The owner's own customers (Phase 8d): nobody else sees Mekong Logistics or its orders, managers neither. Writes re-send
+// what is there already, name a person who can't have it, or are refused before anything changes.
+const [apart] = await rows(owner.db.from("app_settings").select("managers_see_owner_customers"));
+if (apart?.managers_see_owner_customers !== false) console.warn("NOTE: 'Managers can see my own customers' is on here: switch it off on the Customers page, or the checks below fail.");
+const hers = await rows(owner.db.from("orders").select("id, status").eq("customer_id", ownersCustomer));
+const herPayments = await rows(owner.db.from("payments").select("id").in("order_id", hers.map((o) => o.id)));
+await check("owner", "sees her own customer, its orders and payments", async () => Boolean(ownersCustomer) && hers.length > 0 && herPayments.length > 0);
+await check("manager", "cannot read the owner's customer, its orders, lines, payments or whose sale they were", async () => {
+  const ids = hers.map((o) => o.id);
+  const seen = await Promise.all([
+    manager.db.from("customers").select("id").eq("id", ownersCustomer),
+    manager.db.from("order_balances").select("order_id").eq("customer_id", ownersCustomer),
+    manager.db.from("order_items").select("id").in("order_id", ids),
+    manager.db.from("payments").select("id").in("id", herPayments.map((p) => p.id)),
+    manager.db.from("order_salespeople").select("id").in("order_id", ids),
+  ]);
+  return seen.every((r) => r.error === null && r.data.length === 0);
+});
+await check("manager", "still reads the other customers and their orders", async () =>
+  (await rows(manager.db.from("customers").select("id").eq("id", sreymoms))).length === 1 && (await rows(manager.db.from("orders").select("id").eq("customer_id", sreymoms).limit(1))).length === 1,
+);
+await check("manager", "cannot sell to it, change its orders or void its payments", async () => {
+  const [p] = await rows(manager.db.from("products").select("id, currency").eq("unit", "unit").eq("active", true).eq("boxes_only", false).limit(1));
+  const res = await Promise.all([
+    manager.db.rpc("create_order", { p_customer_id: ownersCustomer, p_facility_id: null, p_currency: p.currency, p_items: [{ product_id: p.id, qty: 1 }] }),
+    manager.db.rpc("void_payment", { p_payment_id: herPayments[0].id, p_reason: "rls test" }),
+    ...hers.filter((o) => o.status === "confirmed").slice(0, 1).map((o) => manager.db.rpc("mark_order_delivered", { p_order_id: o.id })),
+  ]);
+  return res.every(denied);
+});
+await check("manager", "cannot edit, take, give or share the owner's customers", async () => {
+  const edit = await manager.db.from("customers").update({ type: "company" }).eq("id", ownersCustomer).select("id");
+  const give = await manager.db.from("customers").update({ salesperson_id: owner.user.id }).eq("id", sreymoms).select("id");
+  const share = await manager.db.rpc("save_customer_shares", { p_customer_id: ownersCustomer, p_salesperson_ids: [manager.user.id] });
+  return edit.error === null && edit.data.length === 0 && /Only the owner/.test(give.error?.message ?? "") && /Only the owner/.test(share.error?.message ?? "");
+});
+await check("manager", "learns from the phone number that it is hers, and nothing else", async () => {
+  const [c] = await rows(owner.db.from("customers").select("phone").eq("id", ownersCustomer));
+  const { data } = await manager.db.rpc("customer_phone_owner", { p_phone: c.phone });
+  return JSON.stringify(data) === '[{"salesperson":"Chantha Meas"}]';
+});
+await check("manager", "cannot read the history of customers, orders and payments", async () => {
+  const { data, error } = await manager.db.from("audit_log").select("id").in("table_name", ["customers", "customer_shares", "orders", "order_items", "order_salespeople", "payments"]).limit(1);
+  return error === null && data.length === 0;
+});
+for (const [name, who] of [["manager", manager], ["sales", sales], ["ops", ops]]) {
+  await check(name, "cannot switch 'Managers can see my own customers'", async () =>
+    refused(who.db.from("app_settings").update({ managers_see_owner_customers: false }).eq("singleton", true).select("id")),
+  );
+}
+await check("sales", "cannot change the photo of a customer she doesn't see, or point hers at another one's", async () => {
+  const other = await sales.db.from("customers").update({ photo: null }).eq("id", ownersCustomer).select("id");
+  const wrong = await sales.db.from("customers").update({ photo: `customers/${ownersCustomer}/0123456789abcdef0123456789abcdef.jpg` }).eq("id", sreymoms).select("id");
+  return other.error === null && other.data.length === 0 && Boolean(wrong.error);
+});
+await check("sales", "cannot save a customer with neither a phone number nor a name", async () =>
+  /phone number or a name/.test((await sales.db.from("customers").insert({ name: " ", phone: "", type: "retail" })).error?.message ?? ""),
+);
+
+// The owner's own price (Phase 8d). Each order is refused for its price alone, so nothing is created.
+for (const [name, who, said] of [["manager", manager, /Only the owner can set her own price/], ["sales", sales, /Only an owner or manager can set the price/]]) {
+  await check(name, "cannot type a price for a product with a list price", async () => {
+    const [p] = await rows(owner.db.from("products").select("id").eq("sku", "AMO-P4T-1040-1L"));
+    const { error } = await who.db.rpc("create_order", { p_customer_id: sreymoms, p_facility_id: null, p_currency: "USD", p_items: [{ product_id: p.id, qty: 1, pack_size: 24, price: 0.01 }] });
+    return said.test(error?.message ?? "");
+  });
+}
 
 // The order counter (Phase 8, no gaps) is for the database only. The write
 // sends just a timestamp, so even a broken rule could not reset the numbers.

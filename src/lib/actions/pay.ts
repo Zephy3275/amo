@@ -3,9 +3,9 @@
 import { authorize } from "@/lib/auth";
 import { type ActionResult, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { createClient } from "@/lib/db/server";
-import { formatMonth, formatNumber } from "@/lib/format";
+import { formatMonth } from "@/lib/format";
 import { formToObject } from "@/lib/validation/common";
-import { markPaidSchema, payRateSchema, payWarningSchema } from "@/lib/validation/pay";
+import { markPaidSchema, payRateSchema } from "@/lib/validation/pay";
 import { reasonSchema } from "@/lib/validation/sales";
 import { revalidateAll } from "./revalidate";
 
@@ -26,22 +26,6 @@ export async function savePayRate(formData: FormData): Promise<ActionResult> {
 
   revalidateAll();
   return success(`Rate saved: it counts from ${formatMonth(v.from_month)}`);
-}
-
-/** Above how many boxes a month the page suggests a lower rate. */
-export async function savePayWarning(formData: FormData): Promise<ActionResult> {
-  const auth = await authorize("owner");
-  if (!auth.ok) return auth;
-  const parsed = payWarningSchema.safeParse(formToObject(formData));
-  if (!parsed.success) return fromZodError(parsed.error);
-
-  const db = await createClient();
-  const { data, error } = await db.from("pay_settings").update(parsed.data).eq("singleton", true).select("id");
-  if (error) return fromDbError(error);
-  if (!data.length) return fromDbError({ code: "42501", message: "permission denied" });
-
-  revalidateAll();
-  return success(`You are warned above ${formatNumber(parsed.data.warn_boxes)} boxes a month`);
 }
 
 export async function markPayPaid(formData: FormData): Promise<ActionResult> {

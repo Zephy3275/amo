@@ -120,8 +120,10 @@ export const tankSchema = z
 
 export const customerSchema = z.object({
   id: optionalId,
-  name: requiredText("Name", 160),
+  /** Optional since Phase 8d: the phone number stands in for it (the database fills it in). */
+  name: optionalText(160),
   phone: optionalText(40),
+  phone2: optionalText(40),
   type: z.enum(["station", "company", "reseller", "retail"], { error: "Choose a type" }),
   terms_days: z.preprocess(
     (v) => (v === "" || v == null ? 0 : Number(v)),
@@ -141,7 +143,7 @@ export const customerSchema = z.object({
   salesperson_id: z.preprocess((v) => (v === "" || v == null ? undefined : v), z.union([z.literal("everyone"), z.uuid()], { error: "Choose a salesperson" }).optional()),
   /** Who else looks after it. */
   shared_with: z.array(z.uuid()).max(50).default([]),
-});
+}).refine((v) => v.name || v.phone || v.phone2, { path: ["phone"], message: "Fill in a phone number or a name" });
 
 export type FacilityInput = z.infer<typeof facilitySchema>;
 export type ProductInput = z.infer<typeof productSchema>;

@@ -47,21 +47,47 @@ export type TankOption = {
 /** Someone who can look after customers: an active owner, manager or salesperson. */
 export type Salesperson = { id: string; name: string; role: "owner" | "manager" | "staff_sales" };
 
-/** The signed-in person on the customer forms. `boss`: an owner or manager, who may give a customer to anyone. */
-export type Me = { id: string; boss: boolean };
-
-export type CustomerOption = {
+/** The signed-in person on the customer forms (loadMe() in lib/options.ts). */
+export type Me = {
   id: string;
+  /** An owner or manager, who may give a customer to anyone. */
+  boss: boolean;
+  /** A manager who doesn't see the owner's own customers, and can't decide about them (app_settings.managers_see_owner_customers is off). */
+  ownersApart: boolean;
+};
+
+export type CustomerRow = {
+  id: string;
+  /** The phone number when no name was given (isNameless() in lib/phone.ts). */
   name: string;
   phone: string | null;
+  phone2: string | null;
   type: string;
+  termsDays: number;
+  notes: string | null;
+  active: boolean;
   area: string | null;
+  address: string | null;
+  /** A Google Maps link. */
+  mapUrl: string | null;
+  /** The picture of the shop: its place in the file storage (lib/photos.ts). */
+  photo: string | null;
   /** Whose customer it is. */
   salespersonId: string | null;
   /** Who else looks after it. */
   sharedWith: string[];
   /** The walk-in customer: everyone sells to it, and it is listed first. */
   forEveryone: boolean;
+};
+
+/** A price the owner typed on an earlier order for a customer: the latest one per product and box size. */
+export type OwnPrice = {
+  productId: string;
+  packSize: number;
+  price: number;
+  currency: Currency;
+  /** When that order was made. */
+  at: string;
 };
 
 /** Stock of one product at one facility (litres or units), from the product_stock view. */

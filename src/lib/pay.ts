@@ -1,20 +1,24 @@
 import type { Tables } from "@/lib/database.types";
 import type { DB } from "@/lib/db/server";
-import { type Currency, formatMoney } from "@/lib/format";
+import { type Currency, formatMoney, formatNumber } from "@/lib/format";
 
-// Sales pay (Phase 8c), the owner's alone. The database works every number out
-// (sales_pay(), migration 20261228210000) and answers nobody else; this only
-// reads it and gives it the shape the page shows.
+// Sales pay (Phase 8c, in two steps since 8d), the owner's alone. The database
+// works every number out (sales_pay(), migration 20261231130000) and answers
+// nobody else; this only reads it and gives it the shape the page shows.
 
 type PerCurrency = Record<Currency, number>;
 
+/** Dollars for a box, and the step: after the first boxes of a month each box pays another amount. No step (both null): every box pays the same. */
+type BoxRate = { usdPerBox: number; firstBoxes: number | null; usdAfter: number | null };
+
 /** Boxes and sales in one month, from someone's own customers and their part of shared ones; the rate; what it comes to. */
-export type PayNumbers = {
+export type PayNumbers = BoxRate & {
   ownBoxes: number;
   sharedBoxes: number;
+  /** Full boxes, own and shared together: only these are paid. */
+  fullBoxes: number;
   own: PerCurrency;
   shared: PerCurrency;
-  usdPerBox: number;
   ownPercent: number;
   sharedPercent: number;
   pay: PerCurrency;
@@ -44,16 +48,19 @@ export type PayMonth = {
 
 type Numbers = Pick<
   Tables<"pay_statements">,
-  | "own_boxes" | "shared_boxes" | "own_usd" | "shared_usd" | "own_khr" | "shared_khr"
-  | "usd_per_box" | "own_percent" | "shared_percent" | "pay_usd" | "pay_khr"
+  | "own_boxes" | "shared_boxes" | "counted_boxes" | "own_usd" | "shared_usd" | "own_khr" | "shared_khr"
+  | "usd_per_box" | "first_boxes" | "usd_after" | "own_percent" | "shared_percent" | "pay_usd" | "pay_khr"
 >;
 
 const toNumbers = (r: Numbers): PayNumbers => ({
   ownBoxes: Number(r.own_boxes),
   sharedBoxes: Number(r.shared_boxes),
+  fullBoxes: Number(r.counted_boxes ?? 0),
   own: { KHR: Number(r.own_khr), USD: Number(r.own_usd) },
   shared: { KHR: Number(r.shared_khr), USD: Number(r.shared_usd) },
   usdPerBox: Number(r.usd_per_box),
+  firstBoxes: r.first_boxes,
+  usdAfter: r.usd_after === null ? null : Number(r.usd_after),
   ownPercent: Number(r.own_percent),
   sharedPercent: Number(r.shared_percent),
   pay: { KHR: Number(r.pay_khr), USD: Number(r.pay_usd) },
@@ -132,33 +139,30 @@ export type PayRate = {
   /** "2027-01": the first month it counts for. */
   from: string;
   usdPerBox: number | null;
+  firstBoxes: number | null;
+  usdAfter: number | null;
   ownPercent: number | null;
   sharedPercent: number | null;
 };
 
-/** Every rate, the latest month first and the newest first within a month. And above how many boxes to warn. */
-export async function fetchPaySettings(db: DB): Promise<{ rates: PayRate[]; warnBoxes: number }> {
-  const [rates, settings] = await Promise.all([
-    db
-      .from("pay_rates")
-      .select("salesperson_id, from_month, usd_per_box, own_percent, shared_percent")
-      .order("from_month", { ascending: false })
-      .order("created_at", { ascending: false }),
-    db.from("pay_settings").select("warn_boxes").single(),
-  ]);
-  if (rates.error) throw new Error(`pay_rates: ${rates.error.message}`);
-  if (settings.error) throw new Error(`pay_settings: ${settings.error.message}`);
+/** Every rate, the latest month first and the newest first within a month. */
+export async function fetchPayRates(db: DB): Promise<PayRate[]> {
+  const { data, error } = await db
+    .from("pay_rates")
+    .select("salesperson_id, from_month, usd_per_box, first_boxes, usd_after, own_percent, shared_percent")
+    .order("from_month", { ascending: false })
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(`pay_rates: ${error.message}`);
   const number = (n: number | null) => (n === null ? null : Number(n));
-  return {
-    rates: rates.data.map((r) => ({
-      personId: r.salesperson_id,
-      from: r.from_month.slice(0, 7),
-      usdPerBox: number(r.usd_per_box),
-      ownPercent: number(r.own_percent),
-      sharedPercent: number(r.shared_percent),
-    })),
-    warnBoxes: settings.data.warn_boxes,
-  };
+  return data.map((r) => ({
+    personId: r.salesperson_id,
+    from: r.from_month.slice(0, 7),
+    usdPerBox: number(r.usd_per_box),
+    firstBoxes: r.first_boxes,
+    usdAfter: number(r.usd_after),
+    ownPercent: number(r.own_percent),
+    sharedPercent: number(r.shared_percent),
+  }));
 }
 
 /** The rate typed for a person (null: everyone's) that counts in a month: the latest one up to it, as in sales_pay(). */
@@ -172,10 +176,11 @@ export function ratesAfter(rates: PayRate[], personId: string | null, month: str
   return later.filter((r, i) => later.findIndex((x) => x.from === r.from) === i).reverse();
 }
 
-/** "$3.00 per box", "1% of their own customers' sales", "0.5% of shared customers' sales"; what is 0 is left out, except when all is. */
-export function rateParts(r: { usdPerBox: number; ownPercent: number; sharedPercent: number }): string[] {
+/** "$3.00 per box for the first 100, then $2.00" (or "$3.00 per box"), "1% of their own customers' sales", "0.5% of shared customers' sales"; what is 0 is left out, except when all is. */
+export function rateParts(r: BoxRate & { ownPercent: number; sharedPercent: number }): string[] {
+  const step = r.firstBoxes !== null && r.usdAfter !== null && r.usdAfter !== r.usdPerBox ? ` for the first ${formatNumber(r.firstBoxes)}, then ${formatMoney(r.usdAfter, "USD")}` : "";
   const parts = [
-    r.usdPerBox || (!r.ownPercent && !r.sharedPercent) ? `${formatMoney(r.usdPerBox, "USD")} per box` : null,
+    r.usdPerBox || step || (!r.ownPercent && !r.sharedPercent) ? `${formatMoney(r.usdPerBox, "USD")} per box${step}` : null,
     ...(r.ownPercent === r.sharedPercent
       ? [r.ownPercent ? `${r.ownPercent}% of all their sales` : null]
       : [
@@ -184,4 +189,13 @@ export function rateParts(r: { usdPerBox: number; ownPercent: number; sharedPerc
         ]),
   ];
   return parts.filter((p): p is string => p !== null);
+}
+
+/** How the full boxes add up: [{ boxes: 200, usd: 2 }, { boxes: 37, usd: 1 }]. One entry without a step, or when it wasn't reached. */
+export function boxSteps(p: Pick<PayNumbers, "fullBoxes" | "usdPerBox" | "firstBoxes" | "usdAfter">): { boxes: number; usd: number }[] {
+  const first = Math.min(p.fullBoxes, p.firstBoxes ?? p.fullBoxes);
+  return [
+    { boxes: first, usd: p.usdPerBox },
+    { boxes: p.fullBoxes - first, usd: p.usdAfter ?? 0 },
+  ].filter((s) => s.boxes > 0);
 }

@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import type { OwnPrice } from "@/components/forms/types";
 import { authorize } from "@/lib/auth";
 import { type ActionResult, failure, fromDbError, fromZodError, success } from "@/lib/action-result";
 import { fetchTankLevels } from "@/lib/data";
@@ -82,6 +83,45 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ id:
   const code = order?.code ?? "";
   revalidateAll();
   return success(v.confirm ? `Order ${code} confirmed` : `Draft ${code} saved`, { id: orderId, code });
+}
+
+/**
+ * The owner's own prices from her earlier orders for a customer: the latest one
+ * per product and box size, to fill in on the next order (Phase 8d). An order
+ * at the list price since then means there is none any more. The order lines
+ * are the memory: nothing else is stored.
+ */
+export async function ownPrices(customerId: string): Promise<OwnPrice[]> {
+  const auth = await authorize("owner");
+  if (!auth.ok || !uuid.safeParse(customerId).success) return [];
+  const db = await createClient();
+  const { data: orders } = await db
+    .from("orders")
+    .select("id, created_at, currency")
+    .eq("customer_id", customerId)
+    .eq("created_by", auth.user.id)
+    .neq("status", "cancelled")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (!orders?.length) return [];
+  const { data: lines } = await db
+    .from("order_items")
+    .select("order_id, product_id, pack_size, price_override")
+    .in("order_id", orders.map((o) => o.id))
+    .eq("is_sample", false);
+
+  // The newest order with that product and box size decides: her price on it, or null at the list price.
+  const latest = new Map<string, OwnPrice | null>();
+  for (const order of orders) {
+    const here = new Map<string, OwnPrice | null>();
+    for (const l of (lines ?? []).filter((x) => x.order_id === order.id)) {
+      const key = `${l.product_id} ${l.pack_size}`;
+      const own = l.price_override === null ? null : { productId: l.product_id, packSize: l.pack_size, price: Number(l.price_override), currency: order.currency, at: order.created_at };
+      here.set(key, own ?? here.get(key) ?? null);
+    }
+    for (const [key, own] of here) if (!latest.has(key)) latest.set(key, own);
+  }
+  return [...latest.values()].filter((p): p is OwnPrice => p !== null);
 }
 
 export async function confirmOrder(id: string): Promise<ActionResult> {

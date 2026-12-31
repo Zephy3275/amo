@@ -5,6 +5,7 @@ import { BRAND } from "@/lib/brand";
 import { FEATURES } from "@/lib/features";
 import { formatDate, formatDateTime, formatLineQty, formatMoney, formatRate, formatUnitPrice, PAYMENT_METHOD_LABELS } from "@/lib/format";
 import { conversionRate, type OrderBundle } from "@/lib/orders";
+import { isNameless } from "@/lib/phone";
 
 /**
  * Printable invoice / receipt (plain invoice; VAT fields come later per
@@ -50,7 +51,7 @@ export function Invoice({ bundle, backHref }: { bundle: OrderBundle; backHref: s
               <span lang="km">អតិថិជន</span> / Bill to
             </p>
             <p className="mt-1 font-semibold">{order.customerName ?? "—"}</p>
-            {order.customerPhone ? <p className="text-neutral-600">{order.customerPhone}</p> : null}
+            {order.customerPhone && !isNameless({ name: order.customerName, phone: order.customerPhone }) ? <p className="text-neutral-600">{order.customerPhone}</p> : null}
           </div>
           <div className="text-right">
             <p className="text-xs uppercase tracking-wider text-neutral-500">Currency</p>

@@ -32,12 +32,14 @@ export const orderFormSchema = z.object({
         /** "1" = single pieces, "24" = boxes of 24 (the product's box sizes). */
         pack_size: z.string().transform((v) => Math.max(1, Number.parseInt(v || "1", 10) || 1)),
         is_sample: z.boolean(),
-        /** Typed price per pack, only for "price changes often" products (owner and manager). */
+        /** Typed price per pack: the owner's own on any product, an owner's or manager's on a "price changes often" one. */
         price: z
           .string()
           .trim()
           .refine((v) => v === "" || (Number.isFinite(parse(v)) && parse(v) > 0), "Must be greater than zero")
           .transform((v) => (v === "" ? undefined : parse(v))),
+        /** On the screen only: the price was filled in from her last order for this customer. */
+        remembered: z.boolean(),
       }),
     )
     .min(1, "Add at least one line")

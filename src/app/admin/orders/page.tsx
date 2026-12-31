@@ -7,7 +7,7 @@ import { EmptyState, FilterBar, TableCard, TD, TH } from "@/components/table-car
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireRole } from "@/lib/auth";
-import { param, searchTerm, toOrderBalance } from "@/lib/data";
+import { customersByPhone, param, searchTerm, toOrderBalance } from "@/lib/data";
 import { FEATURES } from "@/lib/features";
 import { type DB, createClient } from "@/lib/db/server";
 import { formatDate, formatMoney, formatNumber, formatSold } from "@/lib/format";
@@ -30,13 +30,24 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
   if (facility) query = query.eq("facility_code", facility);
   if (q) {
     // The search also finds orders by what they contain ("10W-40", "5L", a SKU).
-    const { data: matching } = await db.from("products").select("id").or(`name_en.ilike.*${q}*,name_km.ilike.*${q}*,sku.ilike.*${q}*`).limit(50);
+    const [{ data: matching }, callers] = await Promise.all([
+      db.from("products").select("id").or(`name_en.ilike.*${q}*,name_km.ilike.*${q}*,sku.ilike.*${q}*`).limit(50),
+      customersByPhone(db, q), // ... and a customer's orders by their phone number, however it is written
+    ]);
     const productIds = (matching ?? []).map((p) => p.id);
     const { data: withProduct } = productIds.length
       ? await db.from("order_items").select("order_id").in("product_id", productIds).limit(150)
       : { data: [] as { order_id: string }[] };
     const ids = [...new Set((withProduct ?? []).map((r) => r.order_id))];
-    query = query.or([`code.ilike.*${q}*`, `customer_name.ilike.*${q}*`, ...(ids.length ? [`order_id.in.(${ids.join(",")})`] : [])].join(","));
+    const customerIds = [...(callers ?? [])].slice(0, 100);
+    query = query.or(
+      [
+        `code.ilike.*${q}*`,
+        `customer_name.ilike.*${q}*`,
+        ...(ids.length ? [`order_id.in.(${ids.join(",")})`] : []),
+        ...(customerIds.length ? [`customer_id.in.(${customerIds.join(",")})`] : []),
+      ].join(","),
+    );
   }
 
   const [ordersRes, facilitiesRes] = await Promise.all([query, db.from("facilities").select("code, name").order("code")]);
@@ -68,7 +79,7 @@ export default async function OrdersPage(props: PageProps<"/admin/orders">) {
         }
       />
       <FilterBar>
-        <SearchInput placeholder="Search by order code or customer…" className="flex-1" />
+        <SearchInput placeholder="Search by order code, customer, phone or product…" className="flex-1" />
         <FilterSelect param="status" allLabel="All statuses" options={STATUSES.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} />
         {FEATURES.stock ? (
           <FilterSelect param="facility" allLabel="All facilities" options={(facilitiesRes.data ?? []).map((f) => ({ value: f.code, label: f.code }))} />

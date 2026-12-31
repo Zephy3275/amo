@@ -2,31 +2,23 @@ import type { NextRequest } from "next/server";
 import { authorize } from "@/lib/auth";
 import { BRAND } from "@/lib/brand";
 import { type CsvColumn, toCsv } from "@/lib/csv";
-import { khDate } from "@/lib/format";
+import { fetchAll } from "@/lib/data";
+import { khDate, khDateOf, khMonth } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
+import { fetchPayMonth, type PayPerson } from "@/lib/pay";
 
-// CSV export for owner/manager. Runs as the signed-in user, so RLS still
-// applies (and cost data is never part of these exports).
+// CSV export for owner/manager (sales pay: the owner only). Runs as the
+// signed-in user, so RLS still applies (and cost data is never part of these
+// exports). Excel opens the files directly.
 
-const PAGE = 1000; // PostgREST returns at most 1000 rows per request
-
-async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await page(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    rows.push(...(data ?? []));
-    if (!data || data.length < PAGE) return rows;
-  }
-}
-
-export async function GET(_request: NextRequest, ctx: RouteContext<"/api/export/[table]">) {
+export async function GET(request: NextRequest, ctx: RouteContext<"/api/export/[table]">) {
   const auth = await authorize("owner", "manager");
   if (!auth.ok) return new Response(auth.error, { status: 403 });
 
   const { table } = await ctx.params;
   const db = await createClient();
   let csv: string;
+  let day = khDate();
 
   if (table === "orders") {
     const rows = await fetchAll((from, to) =>
@@ -102,14 +94,42 @@ export async function GET(_request: NextRequest, ctx: RouteContext<"/api/export/
       { header: "by", value: (r) => r.author?.full_name },
     ];
     csv = toCsv(rows, cols);
+  } else if (table === "sales-pay") {
+    // One month ("?month=2027-01"), one line per salesperson. A paid month has the numbers it was paid by.
+    if (auth.user.profile.role !== "owner") return new Response("Only the owner can see sales pay", { status: 403 });
+    const asked = request.nextUrl.searchParams.get("month") ?? "";
+    const month = /^20\d\d-(0[1-9]|1[0-2])$/.test(asked) ? asked : khMonth();
+    const { people } = await fetchPayMonth(db, month);
+    const n = (p: PayPerson) => p.paid ?? p;
+    csv = toCsv(people, [
+      { header: "Month", value: () => month },
+      { header: "Salesperson", value: (p) => p.name },
+      { header: "Orders", value: (p) => p.orders },
+      { header: "Boxes from own customers", value: (p) => n(p).ownBoxes },
+      { header: "Boxes from shared customers (their part)", value: (p) => n(p).sharedBoxes },
+      { header: "Full boxes", value: (p) => n(p).fullBoxes },
+      { header: "$ per box", value: (p) => n(p).usdPerBox },
+      { header: "For the first boxes", value: (p) => n(p).firstBoxes },
+      { header: "$ per box after that", value: (p) => n(p).usdAfter },
+      { header: "% of own customers' sales", value: (p) => n(p).ownPercent },
+      { header: "% of shared customers' sales", value: (p) => n(p).sharedPercent },
+      { header: "Own sales $", value: (p) => n(p).own.USD },
+      { header: "Shared sales $ (their part)", value: (p) => n(p).shared.USD },
+      { header: "Own sales riel", value: (p) => n(p).own.KHR },
+      { header: "Shared sales riel (their part)", value: (p) => n(p).shared.KHR },
+      { header: "To pay $", value: (p) => n(p).pay.USD },
+      { header: "To pay riel", value: (p) => n(p).pay.KHR },
+      { header: "Paid on", value: (p) => (p.paid ? khDateOf(p.paid.at) : "not paid yet") },
+    ]);
+    day = month;
   } else {
-    return new Response("Unknown export. Use orders, payments or movements.", { status: 404 });
+    return new Response("Unknown export. Use orders, payments, movements or sales-pay.", { status: 404 });
   }
 
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${BRAND.short.toLowerCase()}-${table}-${khDate()}.csv"`,
+      "Content-Disposition": `attachment; filename="${BRAND.short.toLowerCase()}-${table}-${day}.csv"`,
       "Cache-Control": "no-store",
     },
   });

@@ -10,6 +10,7 @@ import { requireRole } from "@/lib/auth";
 import { OPEN_STATUSES, type OrderBalance, toOrderBalance } from "@/lib/data";
 import { formatDate, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/db/server";
+import { isNameless } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Receivables" };
@@ -85,7 +86,7 @@ export default async function ReceivablesPage() {
                 <TableRow key={c.id}>
                   <TableCell className={TD}>
                     <p className="font-medium">{c.name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{c.phone ?? ""}</p>
+                    <p className="font-mono text-xs text-muted-foreground">{isNameless(c) ? "" : c.phone}</p>
                   </TableCell>
                   <TableCell className={cn(TD, "num text-right")}>{c.orders.length}</TableCell>
                   <TableCell className={cn(TD, "text-right font-semibold")}>

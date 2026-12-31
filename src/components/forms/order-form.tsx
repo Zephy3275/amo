@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import type { z } from "zod";
@@ -14,14 +14,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { createOrder } from "@/lib/actions/sales";
-import { type Currency, formatLitres, formatMoney, formatQty, formatRate, formatUnitPrice, priceIn } from "@/lib/format";
+import { createOrder, ownPrices } from "@/lib/actions/sales";
+import { type Currency, formatDate, formatLitres, formatMoney, formatQty, formatRate, formatUnitPrice, priceIn } from "@/lib/format";
 import { availableAt, biggestBox, boxPriceFor, isFuel, productName } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { type OrderFormValues, type OrderInput, orderFormSchema } from "@/lib/validation/sales";
-import { CustomerDialog } from "./customer-dialog";
+import { CustomerCard } from "./customer-card";
+import { CustomerDialog, type NewCustomer } from "./customer-dialog";
 import { CustomerPicker } from "./customer-picker";
-import type { CustomerOption, FacilityOption, Me, ProductOption, Salesperson, StockOption, TankOption } from "./types";
+import type { CustomerRow, FacilityOption, Me, OwnPrice, ProductOption, Salesperson, StockOption, TankOption } from "./types";
 
 type Output = z.output<typeof orderFormSchema>;
 type Sellable = ProductOption & { orderPrice: number };
@@ -38,10 +39,13 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 /**
  * New order: pick or add the customer, tap products from the catalogue, say
  * how they are sold (single pieces or a box size), type how many. Prices
- * come from the catalogue (the database copies them); only an owner or
- * manager types a price, and only for a "price changes often" product. Any
- * line can be a free sample (price 0). Tapping a product again adds another
- * line of it (e.g. boxes plus a free bottle).
+ * come from the catalogue (the database copies them). An owner or manager
+ * types the price of a "price changes often" product; the owner may type her
+ * own price for anything (Phase 8d), and what she typed for this customer last
+ * time is filled in. Any line can be a free sample (price 0). Tapping a product
+ * again adds another line of it (e.g. boxes plus a free bottle).
+ *
+ * Choosing a customer fills in their phone and place (CustomerCard).
  *
  * A box can get cheaper from a number of boxes (Phase 8b): equal boxes on
  * several lines count together and are saved as one line. A product sold in
@@ -65,10 +69,11 @@ export function OrderForm({
   showStock,
   showTanks: tanksShown,
   canDiscount,
+  ownPrice = false,
   people,
   me,
 }: {
-  customers: CustomerOption[];
+  customers: CustomerRow[];
   /** Used only with showStock. */
   facilities: FacilityOption[];
   products: ProductOption[];
@@ -84,8 +89,10 @@ export function OrderForm({
   /** Facility choice and stock figures (FEATURES.stock). */
   showStock: boolean;
   showTanks: boolean;
-  /** Owner and manager only: discounts and typed prices (the database refuses both from anyone else). */
+  /** Owner and manager only: discounts and the price of "price changes often" products (the database refuses both from anyone else). */
   canDiscount: boolean;
+  /** The owner only: her own price on any product. */
+  ownPrice?: boolean;
   /** Who can look after a new customer. */
   people: Salesperson[];
   /** The signed-in user: their customers are listed first. */
@@ -99,6 +106,11 @@ export function OrderForm({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState("");
+  /** The "+ New customer" form, with what was typed into the customer search. */
+  const [adding, setAdding] = useState<NewCustomer | null>(null);
+  /** The owner's own prices from her earlier orders for the chosen customer. */
+  const [remembered, setRemembered] = useState<OwnPrice[]>([]);
+  const askedFor = useRef("");
 
   const form = useForm<OrderFormValues, unknown, Output>({
     resolver: zodResolver(orderFormSchema),
@@ -140,6 +152,41 @@ export function OrderForm({
     tanks.some((tk) => tk.active && tk.facilityId === facilityId && tk.productId === p.id);
 
   const inOrderCurrency = (p: ProductOption, price: number) => priceIn(price, p.currency, currency, khrPerUsd) ?? 0;
+  const customer = customers.find((c) => c.id === customerId);
+
+  /** Who types a price: the owner on any product, a manager on one whose price changes often. */
+  const mayPrice = (p: ProductOption | undefined) => Boolean(p && (ownPrice || (canDiscount && p.priceVaries)));
+  /** What the owner typed for this customer last time, for one product and box size, in the order's currency. */
+  function lastPrice(prices: OwnPrice[], productId: string, packSize: number, to: Currency): { price: number; at: string } | null {
+    const last = prices.find((r) => r.productId === productId && r.packSize === packSize);
+    const price = last ? priceIn(last.price, last.currency, to, khrPerUsd) : null;
+    return last && price ? { price: cents(price), at: last.at } : null;
+  }
+  /** Fills in her last price, or empties the box (the list price). Never for a price that changes often: that one is typed each time. */
+  function fillPrice(i: number, prices: OwnPrice[], productId: string, packSize: number, to: Currency) {
+    const last = byId.get(productId)?.priceVaries ? null : lastPrice(prices, productId, packSize, to);
+    form.setValue(`lines.${i}.price`, last ? String(last.price) : "");
+    form.setValue(`lines.${i}.remembered`, last !== null);
+  }
+
+  /** Another customer has other prices: what was filled in is replaced, what she typed herself on this order stays. */
+  function chooseCustomer(id: string) {
+    form.setValue("customer_id", id, { shouldValidate: true });
+    if (!ownPrice || askedFor.current === id) return;
+    askedFor.current = id;
+    const apply = (prices: OwnPrice[]) => {
+      setRemembered(prices);
+      (form.getValues("lines") ?? []).forEach((l, i) => {
+        if (l.remembered || !l.price) fillPrice(i, prices, l.product_id, packOf(l), form.getValues("currency") as Currency);
+      });
+    };
+    apply([]);
+    ownPrices(id)
+      .then((prices) => {
+        if (askedFor.current === id) apply(prices);
+      })
+      .catch(() => {}); // without them she types the price, as on a first order
+  }
 
   /** List price of one pack in the order's currency when `boxes` boxes are bought at once, the way the database works it out. */
   function listPriceOf(p: Sellable, packSize: number, boxes: number): number {
@@ -148,8 +195,8 @@ export function OrderForm({
     return price === null ? p.orderPrice * packSize : inOrderCurrency(p, price);
   }
 
-  /** The price an owner or manager typed on a line, if any. */
-  const typedPriceOf = (l: Line) => (canDiscount && !l.is_sample && byId.get(l.product_id)?.priceVaries ? toNumber(l.price) || undefined : undefined);
+  /** The price typed on a line, if any. */
+  const typedPriceOf = (l: Line) => (!l.is_sample && mayPrice(byId.get(l.product_id)) ? toNumber(l.price) || undefined : undefined);
   /** Boxes at the list price: their price follows how many there are, so equal ones count together (and are saved as one line). */
   const countsTogether = (l: Line) => packOf(l) > 1 && !l.is_sample && typedPriceOf(l) === undefined;
 
@@ -183,8 +230,10 @@ export function OrderForm({
   const firstPack = (p: ProductOption | undefined) => String((p?.boxesOnly && biggestBox(p.boxes)?.bottles) || 1);
 
   function pick(product: ProductOption) {
+    const pack = firstPack(product);
+    const last = ownPrice && !product.priceVaries ? lastPrice(remembered, product.id, Number(pack), currency) : null;
     append(
-      { product_id: product.id, tank_id: "", qty: "", pack_size: firstPack(product), is_sample: false, price: "" },
+      { product_id: product.id, tank_id: "", qty: "", pack_size: pack, is_sample: false, price: last ? String(last.price) : "", remembered: last !== null },
       { focusName: `lines.${fields.length}.qty` },
     );
   }
@@ -217,7 +266,7 @@ export function OrderForm({
         qty: l.qty,
         pack_size: p?.unit === "unit" ? l.pack_size : 1,
         is_sample: l.is_sample,
-        price: canDiscount && p?.priceVaries && !l.is_sample ? l.price : undefined,
+        price: mayPrice(p) && !l.is_sample ? l.price : undefined,
       };
       // Equal boxes at the list price become one line: the database allows one per box size, so its lower price sees them all.
       const same =
@@ -258,10 +307,18 @@ export function OrderForm({
             <CustomerPicker
               customers={customers}
               value={customerId}
-              onChange={(id) => form.setValue("customer_id", id, { shouldValidate: true })}
+              onChange={chooseCustomer}
+              onAdd={setAdding}
               mineId={me.id}
               invalid={Boolean(errors.customer_id)}
-              labels={{ choose: t("chooseCustomer"), search: t("searchCustomers"), noMatch: t("noCustomerMatch"), mine: t("myCustomer"), shared: t("sharedCustomer") }}
+              labels={{
+                choose: t("chooseCustomer"),
+                search: t("searchCustomers"),
+                noMatch: t("noCustomerMatch"),
+                mine: t("myCustomer"),
+                shared: t("sharedCustomer"),
+                add: (typed) => t("addCustomer", { typed }),
+              }}
             />
             <CustomerDialog
               people={people}
@@ -275,12 +332,16 @@ export function OrderForm({
               triggerVariant="outline"
               triggerSize="default"
               triggerClassName="h-10 shrink-0"
+              start={adding ?? undefined}
+              open={adding !== null}
+              onOpenChange={(open) => setAdding(open ? {} : null)}
               onSaved={(id) => {
-                form.setValue("customer_id", id, { shouldValidate: true });
+                chooseCustomer(id);
                 router.refresh(); // brings the new customer into the list
               }}
             />
           </div>
+          {customer ? <CustomerCard key={customer.id} customer={customer} people={people} me={me} existing={customers} onSaved={() => router.refresh()} /> : null}
         </Field>
         {showStock ? (
           <Field label={tc("facility")} error={errors.facility_id?.message}>
@@ -317,8 +378,8 @@ export function OrderForm({
                   form.setValue("currency", c);
                   // With a rate every line stays sellable (it is re-priced); without one, start over.
                   if (!khrPerUsd) replace([]);
-                  // A typed price was in the old currency: clear it.
-                  (form.getValues("lines") ?? []).forEach((_, i) => form.setValue(`lines.${i}.price`, ""));
+                  // A typed price was in the old currency: her last one for this customer in the new one, or empty.
+                  (form.getValues("lines") ?? []).forEach((l, i) => fillPrice(i, remembered, l.product_id, packOf(l), c));
                 }}
                 className={cn(
                   "rounded-md text-sm font-semibold transition-colors",
@@ -433,7 +494,8 @@ export function OrderForm({
               if (!product) return null;
               const packSize = packOf(line);
               const sample = Boolean(line?.is_sample);
-              const typedPrice = canDiscount && product.priceVaries;
+              const typedPrice = mayPrice(product);
+              const last = typedPrice && ownPrice ? lastPrice(remembered, product.id, packSize, currency) : null;
               const price = linePrice(i);
               const qty = toNumber(line?.qty);
               const boxes = qtyTogether(i);
@@ -470,7 +532,10 @@ export function OrderForm({
                           {...form.register(`lines.${i}.is_sample`, {
                             // Boxes only: a sample is one bottle; back to boxes when it isn't one after all.
                             onChange: (e) => {
-                              if (product.boxesOnly) form.setValue(`lines.${i}.pack_size`, e.target.checked ? "1" : firstPack(product));
+                              if (!product.boxesOnly) return;
+                              const pack = e.target.checked ? "1" : firstPack(product);
+                              form.setValue(`lines.${i}.pack_size`, pack);
+                              fillPrice(i, remembered, product.id, Number(pack), currency);
                             },
                           })}
                           className="size-4 accent-emerald-600"
@@ -501,7 +566,10 @@ export function OrderForm({
                         <NativeSelect
                           name={`lines.${i}.pack_size`}
                           value={String(packSize)}
-                          onChange={(e) => form.setValue(`lines.${i}.pack_size`, e.target.value)}
+                          onChange={(e) => {
+                            form.setValue(`lines.${i}.pack_size`, e.target.value);
+                            fillPrice(i, remembered, product.id, Number(e.target.value), currency); // a price is for one box size
+                          }}
                           className="h-10"
                         >
                           {product.boxesOnly && !sample ? null : <option value="1">{t("singles")}</option>}
@@ -524,9 +592,22 @@ export function OrderForm({
                       <Input {...form.register(`lines.${i}.qty`)} inputMode="decimal" placeholder="0" className="h-10" />
                     </Field>
                     {typedPrice ? (
-                      <Field label={t("price")} error={lineErr?.price?.message} hint={t("listPrice", { price: formatUnitPrice(listPrice, currency) })}>
+                      <Field
+                        label={product.priceVaries ? t("price") : t("yourPrice")}
+                        optional={!product.priceVaries}
+                        error={lineErr?.price?.message}
+                        hint={
+                          line?.remembered && last ? (
+                            <span className="font-medium text-blue-700">{t("yourLastPrice", { date: formatDate(last.at) })}</span>
+                          ) : (
+                            [t("listPrice", { price: formatUnitPrice(listPrice, currency) }), last ? t("lastPrice", { price: formatUnitPrice(last.price, currency) }) : null]
+                              .filter(Boolean)
+                              .join(" · ")
+                          )
+                        }
+                      >
                         <Input
-                          {...form.register(`lines.${i}.price`)}
+                          {...form.register(`lines.${i}.price`, { onChange: () => form.setValue(`lines.${i}.remembered`, false) })}
                           inputMode="decimal"
                           placeholder={String(listPrice)}
                           className="h-10"
