@@ -3,7 +3,7 @@ import type { DB } from "@/lib/db/server";
 import { type Currency, formatMoney, formatNumber } from "@/lib/format";
 
 // Sales pay (Phase 8c, in two steps since 8d), the owner's alone. The database
-// works every number out (sales_pay(), migration 20261231130000) and answers
+// works every number out (sales_pay(), migration 20261231180000) and answers
 // nobody else; this only reads it and gives it the shape the page shows.
 
 type PerCurrency = Record<Currency, number>;
@@ -15,8 +15,8 @@ type BoxRate = { usdPerBox: number; firstBoxes: number | null; usdAfter: number 
 export type PayNumbers = BoxRate & {
   ownBoxes: number;
   sharedBoxes: number;
-  /** Full boxes, own and shared together: only these are paid. */
-  fullBoxes: number;
+  /** Own and shared together, parts of a box included: every bottle is paid. */
+  boxes: number;
   own: PerCurrency;
   shared: PerCurrency;
   ownPercent: number;
@@ -55,7 +55,7 @@ type Numbers = Pick<
 const toNumbers = (r: Numbers): PayNumbers => ({
   ownBoxes: Number(r.own_boxes),
   sharedBoxes: Number(r.shared_boxes),
-  fullBoxes: Number(r.counted_boxes ?? 0),
+  boxes: Number(r.counted_boxes ?? 0),
   own: { KHR: Number(r.own_khr), USD: Number(r.own_usd) },
   shared: { KHR: Number(r.shared_khr), USD: Number(r.shared_usd) },
   usdPerBox: Number(r.usd_per_box),
@@ -191,11 +191,23 @@ export function rateParts(r: BoxRate & { ownPercent: number; sharedPercent: numb
   return parts.filter((p): p is string => p !== null);
 }
 
-/** How the full boxes add up: [{ boxes: 200, usd: 2 }, { boxes: 37, usd: 1 }]. One entry without a step, or when it wasn't reached. */
-export function boxSteps(p: Pick<PayNumbers, "fullBoxes" | "usdPerBox" | "firstBoxes" | "usdAfter">): { boxes: number; usd: number }[] {
-  const first = Math.min(p.fullBoxes, p.firstBoxes ?? p.fullBoxes);
+/** The dollars that come from the percentages. */
+export const ofSales = (p: PayNumbers) => (p.own.USD * p.ownPercent + p.shared.USD * p.sharedPercent) / 100;
+
+/**
+ * How the dollars for the boxes add up: [{ boxes: 100, usd: 3, amount: 300 },
+ * { boxes: 37.5, usd: 2, amount: 75 }]. One entry without a step, or when it
+ * wasn't reached. The last amount is the rest of what the database worked out,
+ * so the lines always add up to the cent.
+ */
+export function boxSteps(p: PayNumbers): { boxes: number; usd: number; amount: number }[] {
+  const cents = (n: number) => Math.round(n * 100) / 100;
+  const first = Math.min(p.boxes, p.firstBoxes ?? p.boxes);
+  const after = p.boxes - first;
+  const all = p.pay.USD - ofSales(p);
+  const firstAmount = after ? first * p.usdPerBox : all;
   return [
-    { boxes: first, usd: p.usdPerBox },
-    { boxes: p.fullBoxes - first, usd: p.usdAfter ?? 0 },
+    { boxes: first, usd: p.usdPerBox, amount: cents(firstAmount) },
+    { boxes: after, usd: p.usdAfter ?? 0, amount: cents(all - firstAmount) },
   ].filter((s) => s.boxes > 0);
 }

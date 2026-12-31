@@ -1097,7 +1097,7 @@ console.log("\nSALES PAY");
     as(users.owner, async () =>
       Object.fromEntries(
         (await db.query(
-          `select full_name || case when earns then '' else '*' end as who, active, orders, own_boxes::float as own, shared_boxes::float as shared, counted_boxes as full,
+          `select full_name || case when earns then '' else '*' end as who, active, orders, own_boxes::float as own, shared_boxes::float as shared, counted_boxes::float as boxes,
                   own_usd::float, shared_usd::float, own_khr::float, shared_khr::float, usd_per_box::float as rate, first_boxes as first, usd_after::float as after, own_percent::float as op, shared_percent::float as sp,
                   pay_usd::float as usd, pay_khr::float as khr
              from public.sales_pay($1)`, [`${month}-01`])).rows.map(({ who, ...r }) => [who, r]),
@@ -1117,18 +1117,18 @@ console.log("\nSALES PAY");
   ok(Object.values(m).every((r) => r.usd === 0 && r.khr === 0 && r.rate === 0), "before the owner sets a rate, nobody is owed anything");
   await rate(null, "2027-03", 3, 0, 0);
   m = await pay("2027-03");
-  ok(m["Sreymom Kim"].full === 12 && m["Sreymom Kim"].usd === 36 && m["Bopha Lim"].full === 2 && m["Bopha Lim"].usd === 6, "at a usual rate of $3 a box only full boxes are paid: 12.5 boxes = 12 x $3 = $36, 2.5 boxes = 2 x $3 = $6", JSON.stringify(m));
+  ok(m["Sreymom Kim"].boxes === 12.5 && m["Sreymom Kim"].usd === 37.5 && m["Bopha Lim"].boxes === 2.5 && m["Bopha Lim"].usd === 7.5, "at a usual rate of $3 a box half a box pays half of it: 12.5 boxes $37.50, 2.5 boxes $7.50", JSON.stringify(m));
 
   // ---- rates: from a month on, per person, with "the usual one" for what is left empty
   await sell(A, angkor, "2027-04-02 09:00", [box(4)]);
   await rate(null, "2027-04", 4, 0, 0);
-  ok((await pay("2027-03"))["Sreymom Kim"].usd === 36 && (await pay("2027-04"))["Sreymom Kim"].usd === 16 && (await pay("2027-02"))["Sreymom Kim"].rate === 0, "a new usual rate from April leaves March alone, and February has none");
+  ok((await pay("2027-03"))["Sreymom Kim"].usd === 37.5 && (await pay("2027-04"))["Sreymom Kim"].usd === 16 && (await pay("2027-02"))["Sreymom Kim"].rate === 0, "a new usual rate from April leaves March alone, and February has none");
   await rate(B, "2027-03", null, 1, 2);
   m = await pay("2027-03");
-  ok(m["Bopha Lim"].rate === 3 && m["Bopha Lim"].usd === 6 + 8 && m["Sreymom Kim"].usd === 36, "Bopha gets 2% of shared sales on top (2 x $3 + 2% of $400 = $14); an empty number is the usual one", JSON.stringify(m["Bopha Lim"]));
+  ok(m["Bopha Lim"].rate === 3 && m["Bopha Lim"].usd === 7.5 + 8 && m["Sreymom Kim"].usd === 37.5, "Bopha gets 2% of shared sales on top (2.5 x $3 + 2% of $400 = $15.50); an empty number is the usual one", JSON.stringify(m["Bopha Lim"]));
   await rate(null, "2027-03", 3.5, 0, 0);
   m = await pay("2027-03");
-  ok(m["Sreymom Kim"].usd === 42 && m["Bopha Lim"].usd === 7 + 8, "a corrected usual rate for the same month replaces the first one, for her too", JSON.stringify(m));
+  ok(m["Sreymom Kim"].usd === 43.75 && m["Bopha Lim"].usd === 8.75 + 8, "a corrected usual rate for the same month replaces the first one, for her too", JSON.stringify(m));
   await rate(B, "2027-04", null, null, null);
   ok(show((await pay("2027-04"))["Bopha Lim"], "rate", "op", "sp") === "[4,0,0]", "back to the usual rate from April: all three left empty");
   await as(users.owner, async () => {
@@ -1165,7 +1165,7 @@ console.log("\nSALES PAY");
   await rate(null, "2027-06", 3, 1.01, 0.55);
   m = await pay("2027-06");
   ok(show(m["Sreymom Kim"], "own_khr", "shared_khr", "own_usd", "shared_usd") === "[210000,15000,180,0]", "riel and dollar sales are kept apart", JSON.stringify(m["Sreymom Kim"]));
-  ok(m["Sreymom Kim"].khr === Math.round(2121 + 82.5) && m["Sreymom Kim"].usd === 4.82, "boxes are paid in dollars, the percentage in the currency of the sale, rounded once: 1 full box x $3 + 1.01% of $180 = $4.82, and 2,204 riel", JSON.stringify(m["Sreymom Kim"]));
+  ok(m["Sreymom Kim"].khr === Math.round(2121 + 82.5) && m["Sreymom Kim"].usd === 5.76, "boxes are paid in dollars, the percentage in the currency of the sale, rounded once: 31.5 bottles = 1.3125 boxes x $3 + 1.01% of $180 = $5.76, and 2,204 riel", JSON.stringify(m["Sreymom Kim"]));
 
   // ---- split between three; the owner's part is paid to nobody
   const kosal = await mkUser("kosal@amo.test", "Kosal Touch");
@@ -1173,11 +1173,11 @@ console.log("\nSALES PAY");
   await as(users.owner, () => db.query(`select public.save_customer_shares($1, array[$2, $3]::uuid[])`, [lucky, B, kosal]));
   await sell(A, lucky, "2027-07-01 09:00", [box(1)]);
   m = await pay("2027-07");
-  ok(["Sreymom Kim", "Bopha Lim", "Kosal Touch"].every((n) => m[n].shared === 0.333333 && m[n].full === 0 && m[n].usd === round2((0.55 / 100) * (160 / 3))), "one box for three people: a third each, which is no full box yet (only the percentage is paid)", JSON.stringify(m));
+  ok(["Sreymom Kim", "Bopha Lim", "Kosal Touch"].every((n) => m[n].shared === 0.333333 && m[n].boxes === 0.333333 && m[n].usd === 1.29), "one box for three people: each is paid a third of it ($1 + 0.55% of a third of $160 = $1.29)", JSON.stringify(m));
   await sell(B, lucky, "2027-07-02 09:00", [box(1)]);
   await sell(kosal, lucky, "2027-07-03 09:00", [box(1)]);
   m = await pay("2027-07");
-  ok(m["Kosal Touch"].shared === 1 && m["Kosal Touch"].full === 1 && m["Kosal Touch"].shared_usd === 160 && m["Kosal Touch"].usd === 3.88, "... and three such orders make exactly one full box each: three thirds are not lost to rounding ($3 + 0.55% of $160)", JSON.stringify(m["Kosal Touch"]));
+  ok(m["Kosal Touch"].shared === 1 && m["Kosal Touch"].boxes === 1 && m["Kosal Touch"].shared_usd === 160 && m["Kosal Touch"].usd === 3.88, "... and three such orders make exactly one box each: three thirds are not lost to rounding ($3 + 0.55% of $160)", JSON.stringify(m["Kosal Touch"]));
   await as(users.owner, () => db.query(`select public.save_customer_shares($1, array[$2]::uuid[])`, [lucky, users.owner]));
   await sell(A, lucky, "2027-08-01 09:00", [box(4)]);
   const own = (await db.query(`insert into public.customers (name, type, salesperson_id) values ('QA Owner Shop', 'retail', $1) returning id`, [users.owner])).rows[0].id;
@@ -1241,22 +1241,22 @@ console.log("\nSALES PAY");
   for (const more of [1, 1, 1]) {
     await sell(A, angkor, stepDay("2028-03", 2), [box(more)]);
     const r = (await pay("2028-03"))["Sreymom Kim"];
-    paidAt[r.full] = r.usd;
+    paidAt[r.boxes] = r.usd;
   }
   ok(JSON.stringify(paidAt) === '{"10":30,"11":32,"12":34}', "$3 for the first 10 boxes, then $2: 10 boxes $30, 11 boxes $32, 12 boxes $34 (only the boxes above 10 get the lower rate)", JSON.stringify(paidAt));
   ok(show((await pay("2028-03"))["Sreymom Kim"], "rate", "first", "after") === "[3,10,2]" && show((await pay("2028-01"))["Sreymom Kim"], "rate", "first", "after") === "[3,null,null]", "... from March on; January keeps one rate for every box");
   await sell(A, angkor, stepDay("2028-04", 1), [box(8)]);
   await sell(B, lucky, stepDay("2028-04", 2), [box(5)]); // shared: 2.5 boxes each
   m = await pay("2028-04");
-  ok(m["Sreymom Kim"].full === 10 && m["Sreymom Kim"].usd === 30, "her own 8 and her half of a shared 5 count together: 10.5 boxes, 10 full ones, none above the limit", JSON.stringify(m["Sreymom Kim"]));
+  ok(m["Sreymom Kim"].boxes === 10.5 && m["Sreymom Kim"].usd === 31, "her own 8 and her half of a shared 5 count together: 10 boxes x $3, and the half box above the limit at the lower rate = $31", JSON.stringify(m["Sreymom Kim"]));
   await sell(A, angkor, stepDay("2028-04", 3), [{ product_id: p7.oil, qty: 2, pack_size: 6 }]);
   m = await pay("2028-04");
-  ok(m["Sreymom Kim"].full === 11 && m["Sreymom Kim"].usd === 32, "two boxes of 6 fill the half box that was left: the 11th box, at the lower rate", JSON.stringify(m["Sreymom Kim"]));
+  ok(m["Sreymom Kim"].boxes === 11 && m["Sreymom Kim"].usd === 32, "two boxes of 6 make it 11 boxes: $32", JSON.stringify(m["Sreymom Kim"]));
 
   await rate(B, "2028-05", 2, null, null); // the lower rate from the first box on
   await sell(B, lucky, stepDay("2028-05", 1), [box(24)]);
   m = await pay("2028-05");
-  ok(show(m["Bopha Lim"], "full", "rate", "first", "after", "usd") === "[12,2,10,2,24]" && m["Sreymom Kim"].usd === 34, "someone who only gets the lower rate: 12 x $2 = $24, while Sreymom gets 10 x $3 + 2 x $2 = $34 for the same boxes", JSON.stringify(m));
+  ok(show(m["Bopha Lim"], "boxes", "rate", "first", "after", "usd") === "[12,2,10,2,24]" && m["Sreymom Kim"].usd === 34, "someone who only gets the lower rate: 12 x $2 = $24, while Sreymom gets 10 x $3 + 2 x $2 = $34 for the same boxes", JSON.stringify(m));
   await rate(B, "2028-05", null, null, null, [5, 1]);
   m = await pay("2028-05");
   ok(show(m["Bopha Lim"], "rate", "first", "after", "usd") === "[3,5,1,22]", "a step of her own on the usual rate: 5 x $3 + 7 x $1 = $22", JSON.stringify(m["Bopha Lim"]));
@@ -1266,17 +1266,18 @@ console.log("\nSALES PAY");
   await sell(A, walkIn, stepDay("2028-06", 2), [{ product_id: p7.oil, qty: 1, pack_size: 6 }]);
   await sell(A, angkor, stepDay("2028-06", 3), [{ product_id: p7.oil, qty: 6 }]);
   m = await pay("2028-06");
-  ok(m["Sreymom Kim"].own === 0.75 && m["Sreymom Kim"].full === 0 && m["Sreymom Kim"].usd === 0, "18 bottles in three small sales are no full box yet", JSON.stringify(m["Sreymom Kim"]));
+  ok(m["Sreymom Kim"].own === 0.75 && m["Sreymom Kim"].boxes === 0.75 && m["Sreymom Kim"].usd === 2.25, "18 bottles in three small sales are three quarters of a box: $2.25", JSON.stringify(m["Sreymom Kim"]));
   await sell(A, walkIn, stepDay("2028-06", 4), [{ product_id: p7.oil, qty: 1, pack_size: 6 }]);
   ok((await pay("2028-06"))["Sreymom Kim"].usd === 3, "... 6 more make 24: one box, $3");
   await sell(A, angkor, stepDay("2028-07", 1), [{ product_id: p7.oil, qty: 23 }]);
   await sell(A, angkor, stepDay("2028-08", 1), [{ product_id: p7.oil, qty: 1 }]);
-  ok((await pay("2028-07"))["Sreymom Kim"].usd === 0 && (await pay("2028-08"))["Sreymom Kim"].usd === 0, "each month starts from nothing: 23 bottles in July and 1 in August are no box");
+  const [july, august] = [(await pay("2028-07"))["Sreymom Kim"], (await pay("2028-08"))["Sreymom Kim"]];
+  ok(july.boxes === 0.958333 && july.usd === 2.88 && august.usd === 0.13, "every bottle counts: 23 bottles in July pay 23/24 of $3 = $2.88, and a single one in August $0.13", JSON.stringify([july, august]));
   await as(users.owner, async () => {
     const usd = (await db.query(`select pay_usd::float as n from public.sales_pay('2028-03-01') where salesperson_id = $1`, [A])).rows[0].n;
     const id = (await db.query(`select public.mark_pay_paid($1, '2028-03-01', $2, 0) as id`, [A, usd])).rows[0].id;
-    const [s] = (await db.query(`select counted_boxes as full, usd_per_box::float as rate, first_boxes as first, usd_after::float as after, pay_usd::float as usd from public.pay_statements where id = $1`, [id])).rows;
-    ok(JSON.stringify(s) === '{"full":12,"rate":3,"first":10,"after":2,"usd":34}', "a paid month keeps the step it was paid by", JSON.stringify(s));
+    const [s] = (await db.query(`select counted_boxes::float as boxes, usd_per_box::float as rate, first_boxes as first, usd_after::float as after, pay_usd::float as usd from public.pay_statements where id = $1`, [id])).rows;
+    ok(JSON.stringify(s) === '{"boxes":12,"rate":3,"first":10,"after":2,"usd":34}', "a paid month keeps the step it was paid by", JSON.stringify(s));
   });
 
   // ---- mark as paid
@@ -1285,20 +1286,20 @@ console.log("\nSALES PAY");
   const extra = await sell(A, angkor, "2027-03-20 09:00", [box(2)]);
   let paidId;
   await as(users.owner, async () => {
-    ok(/numbers changed/.test(await refusal(markPaid(A, "2027-03", 42))), "an amount that is no longer right (an order came in since) is not saved");
-    paidId = await markPaid(A, "2027-03", 49);
-    const [s] = (await db.query(`select own_boxes::float as own, shared_boxes::float as shared, counted_boxes as full, usd_per_box::float as rate, first_boxes as first, pay_usd::float as usd, paid_by, month::text from public.pay_statements where id = $1`, [paidId])).rows;
-    ok(JSON.stringify(s) === JSON.stringify({ own: 12, shared: 2.5, full: 14, rate: 3.5, first: null, usd: 49, paid_by: users.owner, month: "2027-03-01" }), "March is marked as paid and keeps its numbers: 14.5 boxes, 14 full ones x $3.50 = $49", JSON.stringify(s));
-    ok(/already marked/.test(await refusal(markPaid(A, "2027-03", 49))), "... once");
+    ok(/numbers changed/.test(await refusal(markPaid(A, "2027-03", 43.75))), "an amount that is no longer right (an order came in since) is not saved");
+    paidId = await markPaid(A, "2027-03", 50.75);
+    const [s] = (await db.query(`select own_boxes::float as own, shared_boxes::float as shared, counted_boxes::float as boxes, usd_per_box::float as rate, first_boxes as first, pay_usd::float as usd, paid_by, month::text from public.pay_statements where id = $1`, [paidId])).rows;
+    ok(JSON.stringify(s) === JSON.stringify({ own: 12, shared: 2.5, boxes: 14.5, rate: 3.5, first: null, usd: 50.75, paid_by: users.owner, month: "2027-03-01" }), "March is marked as paid and keeps its numbers, the half box too: 14.5 boxes x $3.50 = $50.75", JSON.stringify(s));
+    ok(/already marked/.test(await refusal(markPaid(A, "2027-03", 50.75))), "... once");
     ok(/nothing to pay/.test(await refusal(markPaid(B, "2028-02", 0))), "a month with nothing to pay can't be marked");
     await db.query(`select public.cancel_order($1, 'brought back')`, [extra]);
     const [after] = (await db.query(`select pay_usd::float as usd from public.pay_statements where id = $1`, [paidId])).rows;
-    ok(after.usd === 49 && (await db.query(`select pay_usd::float as usd from public.sales_pay('2027-03-01') where salesperson_id = $1`, [A])).rows[0].usd === 42, "an order cancelled later changes what the orders add up to, not what was paid");
+    ok(after.usd === 50.75 && (await db.query(`select pay_usd::float as usd from public.sales_pay('2027-03-01') where salesperson_id = $1`, [A])).rows[0].usd === 43.75, "an order cancelled later changes what the orders add up to, not what was paid");
     ok(!!(await fails(`update public.pay_statements set pay_usd = 1`)) && !!(await fails(`delete from public.pay_statements`)) && !!(await fails(`insert into public.pay_statements select * from public.pay_statements`)), "nobody writes a paid month directly, the owner neither");
     ok(/reason is required/.test((await fails(`select public.void_pay_statement($1, ' ')`, [paidId])) || ""), "voiding needs a reason");
     await db.query(`select public.void_pay_statement($1, 'an order came back')`, [paidId]);
     ok(/already voided/.test((await fails(`select public.void_pay_statement($1, 'again')`, [paidId])) || ""), "... and works once");
-    await markPaid(A, "2027-03", 42);
+    await markPaid(A, "2027-03", 43.75);
     ok(await count(`select count(*) n from public.pay_statements where salesperson_id = $1 and month = '2027-03-01'`, [A]) === 2, "after that the month can be marked again; the voided one stays in the history");
   });
   ok(/cannot be changed/.test((await fails(`update public.pay_statements set pay_usd = 1 where voided_at is null`)) || "") && /cannot be changed/.test((await fails(`update public.pay_statements set void_reason = 'x' where voided_at is not null`)) || "") && !!(await fails(`delete from public.pay_statements`)), "not even over the database owner's connection");

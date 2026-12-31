@@ -107,7 +107,7 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/export/[
       { header: "Orders", value: (p) => p.orders },
       { header: "Boxes from own customers", value: (p) => n(p).ownBoxes },
       { header: "Boxes from shared customers (their part)", value: (p) => n(p).sharedBoxes },
-      { header: "Full boxes", value: (p) => n(p).fullBoxes },
+      { header: "Boxes together", value: (p) => n(p).boxes },
       { header: "$ per box", value: (p) => n(p).usdPerBox },
       { header: "For the first boxes", value: (p) => n(p).firstBoxes },
       { header: "$ per box after that", value: (p) => n(p).usdAfter },
