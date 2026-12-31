@@ -24,6 +24,7 @@ export type Database = {
         Row: {
           default_facility_id: string | null
           id: string
+          managers_see_owner_customers: boolean
           singleton: boolean
           track_stock: boolean
           updated_at: string
@@ -31,6 +32,7 @@ export type Database = {
         Insert: {
           default_facility_id?: string | null
           id?: string
+          managers_see_owner_customers?: boolean
           singleton?: boolean
           track_stock?: boolean
           updated_at?: string
@@ -38,6 +40,7 @@ export type Database = {
         Update: {
           default_facility_id?: string | null
           id?: string
+          managers_see_owner_customers?: boolean
           singleton?: boolean
           track_stock?: boolean
           updated_at?: string
@@ -138,6 +141,9 @@ export type Database = {
           name: string
           notes: string | null
           phone: string | null
+          phone2: string | null
+          /** A place in the file storage, never the picture itself (lib/photos.ts). */
+          photo: string | null
           salesperson_id: string | null
           terms_days: number
           type: string
@@ -153,9 +159,12 @@ export type Database = {
           for_everyone?: boolean
           id?: string
           map_url?: string | null
-          name: string
+          /** Empty: the database fills in the phone number. */
+          name?: string | null
           notes?: string | null
           phone?: string | null
+          phone2?: string | null
+          photo?: string | null
           salesperson_id?: string | null
           terms_days?: number
           type?: string
@@ -171,9 +180,11 @@ export type Database = {
           for_everyone?: boolean
           id?: string
           map_url?: string | null
-          name?: string
+          name?: string | null
           notes?: string | null
           phone?: string | null
+          phone2?: string | null
+          photo?: string | null
           salesperson_id?: string | null
           terms_days?: number
           type?: string
@@ -428,31 +439,37 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string
+          first_boxes: number | null
           from_month: string
           id: string
           own_percent: number | null
           salesperson_id: string | null
           shared_percent: number | null
+          usd_after: number | null
           usd_per_box: number | null
         }
         Insert: {
           created_at?: string
           created_by?: string
+          first_boxes?: number | null
           from_month: string
           id?: string
           own_percent?: number | null
           salesperson_id?: string | null
           shared_percent?: number | null
+          usd_after?: number | null
           usd_per_box?: number | null
         }
         Update: {
           created_at?: string
           created_by?: string
+          first_boxes?: number | null
           from_month?: string
           id?: string
           own_percent?: number | null
           salesperson_id?: string | null
           shared_percent?: number | null
+          usd_after?: number | null
           usd_per_box?: number | null
         }
         Relationships: [
@@ -472,29 +489,10 @@ export type Database = {
           },
         ]
       }
-      pay_settings: {
-        Row: {
-          id: string
-          singleton: boolean
-          updated_at: string
-          warn_boxes: number
-        }
-        Insert: {
-          id?: string
-          singleton?: boolean
-          updated_at?: string
-          warn_boxes?: number
-        }
-        Update: {
-          id?: string
-          singleton?: boolean
-          updated_at?: string
-          warn_boxes?: number
-        }
-        Relationships: []
-      }
       pay_statements: {
         Row: {
+          counted_boxes: number | null
+          first_boxes: number | null
           id: string
           month: string
           own_boxes: number
@@ -510,12 +508,15 @@ export type Database = {
           shared_khr: number
           shared_percent: number
           shared_usd: number
+          usd_after: number | null
           usd_per_box: number
           void_reason: string | null
           voided_at: string | null
           voided_by: string | null
         }
         Insert: {
+          counted_boxes?: number | null
+          first_boxes?: number | null
           id?: string
           month: string
           own_boxes: number
@@ -531,12 +532,15 @@ export type Database = {
           shared_khr: number
           shared_percent: number
           shared_usd: number
+          usd_after?: number | null
           usd_per_box: number
           void_reason?: string | null
           voided_at?: string | null
           voided_by?: string | null
         }
         Update: {
+          counted_boxes?: number | null
+          first_boxes?: number | null
           id?: string
           month?: string
           own_boxes?: number
@@ -552,6 +556,7 @@ export type Database = {
           shared_khr?: number
           shared_percent?: number
           shared_usd?: number
+          usd_after?: number | null
           usd_per_box?: number
           void_reason?: string | null
           voided_at?: string | null
@@ -1217,7 +1222,9 @@ export type Database = {
         Args: { p_month: string }
         Returns: {
           active: boolean
+          counted_boxes: number
           earns: boolean
+          first_boxes: number | null
           full_name: string
           orders: number
           own_boxes: number
@@ -1232,6 +1239,7 @@ export type Database = {
           shared_khr: number
           shared_percent: number
           shared_usd: number
+          usd_after: number | null
           usd_per_box: number
         }[]
       }
